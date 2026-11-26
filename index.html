@@ -595,8 +595,8 @@ $('#nColis').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault
 let AC=null,WL=null;
 $('#startBtn').onclick=()=>{if(S.fmt==='autre'){const l=annexLabel();if(!l||TM)return;TM={f:'autre',label:l,up:true,start:Date.now(),acc:0,run:true};saveT();$('#autreLbl').value='';$('#autreLbl').hidden=true;$('#autreSel').value='';$('#autreLbl').blur();renderProd();return}const n=parseInt($('#nColis').value,10);if(!(n>0)){$('#nColis').focus();return}if(TM)return;
   try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(e){}
-  const s=Math.max(1,Math.round(n/S.set.rate[S.fmt]*3600));TM={n,f:S.fmt,total:s,end:Date.now()+s*1000,run:true,beeped:false};
-  (S.data[todayK()]=S.data[todayK()]||[]).push({f:S.fmt,n});saveS();saveT();$('#nColis').value='';$('#nColis').blur();planned();renderProd()};
+  const s=Math.max(1,Math.round(n/S.set.rate[S.fmt]*3600)),id='m'+Date.now().toString(36);TM={n,f:S.fmt,total:s,end:Date.now()+s*1000,run:true,beeped:false,id,k:todayK()};
+  (S.data[todayK()]=S.data[todayK()]||[]).push({f:S.fmt,n,id});saveS();saveT();$('#nColis').value='';$('#nColis').blur();planned();renderProd()};
 const tLeft=()=>!TM?0:TM.up?Math.round((TM.acc+(TM.run?Date.now()-TM.start:0))/1000):TM.run?Math.round((TM.end-Date.now())/1000):TM.left;
 function renderTimer(){const box=$('#timerBox');$('#prodStart').hidden=!!TM;if(!TM){box.innerHTML='';wake(false);return}const l=tLeft();
   if(TM.up){const st=new Date(TM.t0||TM.start);TM.t0=TM.t0||TM.start;
@@ -609,9 +609,14 @@ function renderTimer(){const box=$('#timerBox');$('#prodStart').hidden=!!TM;if(!
       const[hh,mm]=v.split(':').map(Number),end=new Date(st);end.setHours(hh,mm,0,0);if(end<=st)end.setDate(end.getDate()+1);const min=Math.round((end-st)/60000);
       if(min<1||min>16*60){$('#tMsg').textContent='Heure de fin incohérente avec le début ('+hm(st)+').';return}
       const k=iso(st);(S.data[k]=S.data[k]||[]).push({f:'autre',label:TM.label,min,start:hm(st),end:v});TM=null;saveS();saveT();renderProd()};wake(false);return}
-  box.innerHTML=`<div class="card tcard${l<=0?' late':''}"><div class="tinfo">${nameOf(TM.f)} · ${f0(TM.n)} colis</div><div class="small" style="text-align:center">Temps prévu ${fd(TM.total/60)}</div><div class="timer huge${l<=0?' over':''}" id="tm">${fc(l)}</div><div class="small" style="text-align:center" id="tl">${l<=0?'Temps dépassé':TM.run?'Temps restant':'En pause'}</div><div class="btnrow"><button class="btn" id="tPause">${TM.run?'Pause':'Reprendre'}</button><button class="btn primary" id="tStop">Mission finie</button></div></div>`;
+  box.innerHTML=`<div class="card tcard${l<=0?' late':''}"><div class="tinfo">${nameOf(TM.f)} · ${f0(TM.n)} colis</div><div class="small" style="text-align:center">Temps prévu ${fd(TM.total/60)}</div><div class="timer huge${l<=0?' over':''}" id="tm">${fc(l)}</div><div class="small" style="text-align:center" id="tl">${l<=0?'Temps dépassé':TM.run?'Temps restant':'En pause'}</div><div class="btnrow"><button class="btn" id="tPause">${TM.run?'Pause':'Reprendre'}</button><button class="btn primary" id="tStop">Mission finie</button></div><button class="btn" id="tCancel" style="color:var(--bad)">Annuler la mission</button></div>`;
   $('#tPause').onclick=()=>{if(TM.run){TM.left=tLeft();TM.run=false}else{TM.end=Date.now()+TM.left*1000;TM.run=true}saveT();renderTimer()};
-  $('#tStop').onclick=()=>{TM=null;saveT();renderProd()};wake(TM.run)}
+  $('#tStop').onclick=()=>{TM=null;saveT();renderProd()};
+  // Annuler : la mission est retirée de la journée (ses colis ne comptent plus). Deux appuis pour éviter une erreur.
+  $('#tCancel').onclick=()=>{const b=$('#tCancel');if(!b.dataset.ask){b.dataset.ask=1;b.textContent='Confirmer : retirer les '+f0(TM.n)+' colis de la journée';return}
+    const k=TM.k||todayK(),e=S.data[k]||[];let i=TM.id?e.findIndex(x=>x.id===TM.id):-1;
+    if(i<0)for(let j=e.length-1;j>=0;j--)if(e[j].f===TM.f&&e[j].n===TM.n){i=j;break}
+    if(i>=0){e.splice(i,1);saveS()}TM=null;saveT();renderProd()};wake(TM.run)}
 function wake(on){try{if(on&&!WL&&navigator.wakeLock)navigator.wakeLock.request('screen').then(x=>{WL=x;x.addEventListener('release',()=>WL=null)}).catch(()=>{});else if(!on&&WL){WL.release();WL=null}}catch(e){}}
 function beep(){try{navigator.vibrate&&navigator.vibrate([300,150,300,150,300])}catch(e){}try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.connect(g);g.connect(AC.destination);o.frequency.value=880;g.gain.value=.2;o.start();o.stop(AC.currentTime+.6)}catch(e){}}
 setInterval(()=>{if(!TM)return;const l=tLeft();if(TM.up){const e=$('#tm');if(e)e.textContent=fc(l);return}if(l<=0&&TM.run&&!TM.beeped){TM.beeped=true;saveT();beep();if(curView==='Prod')renderTimer()}const e=$('#tm');if(e){e.textContent=fc(l);e.classList.toggle('over',l<=0);$('#tl').textContent=l<=0?'Temps dépassé':TM.run?'Temps restant':'En pause'}},1000);
@@ -1004,7 +1009,7 @@ load().then(()=>{
 <script>
 /* Mises à jour automatiques : à l'ouverture et à chaque retour sur l'appli, on vérifie version.json.
    Si une nouvelle version existe, le service worker l'installe et la page se recharge (le chrono et les données sont conservés). */
-(()=>{const APP_VERSION='202611261029';if(!('serviceWorker' in navigator))return;
+(()=>{const APP_VERSION='202611261033';if(!('serviceWorker' in navigator))return;
   let reloading=false;const hadCtrl=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloading||!hadCtrl)return;reloading=true;try{sessionStorage.setItem('gp_upd','1')}catch(e){}location.reload()});
   try{if(sessionStorage.getItem('gp_upd')){sessionStorage.removeItem('gp_upd');const t=document.getElementById('updToast');t.hidden=false;setTimeout(()=>t.hidden=true,3000)}}catch(e){}
