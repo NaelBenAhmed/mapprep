@@ -130,8 +130,8 @@ nav.tabbar{grid-template-columns:repeat(4,1fr)!important}
 .near .row .grow{flex:1;min-width:0}
 .acc{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .acc li{background:var(--panel2);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px}
-.acc .top{display:flex;align-items:center;gap:8px;cursor:pointer}
-.acc .top .grow{flex:1;min-width:0}
+.acc .atop{display:flex;align-items:center;gap:8px;cursor:pointer}
+.acc .atop .grow{flex:1;min-width:0}
 /* Signalements participatifs */
 .fab button.repfab{background:var(--warn);color:#fff;border-color:transparent;position:relative}
 .rcount{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:var(--bad);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;border:2px solid var(--panel)}
