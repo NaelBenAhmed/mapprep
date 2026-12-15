@@ -90,11 +90,11 @@ function render(){raf=0;if(!base)return;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fi
   ctx.textAlign='center';ctx.textBaseline='middle';
   drawClosed(s);
   if(s>=2.5)drawArrows(s);
-  if(s<5){ctx.font=`700 ${Math.max(18,s*9)}px "Barlow Condensed",sans-serif`;for(const[z,o]of ZONES){const x=sx(o.sx/o.n+.5),y=sy(o.sy/o.n+.5);ctx.lineWidth=4;ctx.strokeStyle=colors.floor;ctx.strokeText(z,x,y);ctx.fillStyle=colors.fg;ctx.fillText(z,x,y)}}
-  else{ctx.font=`700 ${Math.min(16,s*1.6)}px "Barlow Condensed",sans-serif`;for(const a of AISLES.values()){const x=sx((a.minx+a.maxx)/2+.5),y=sy(a.maxy+1.6);if(x<-40||x>vw+40||y<-20||y>vh+20)continue;ctx.lineWidth=3;ctx.strokeStyle=colors.floor;ctx.strokeText(a.id,x,y);ctx.fillStyle=colors.fg;ctx.fillText(a.id,x,y)}}
+  if(s<5){ctx.font=`700 ${Math.max(18,s*9)}px "IBM Plex Sans",sans-serif`;for(const[z,o]of ZONES){const x=sx(o.sx/o.n+.5),y=sy(o.sy/o.n+.5);ctx.lineWidth=4;ctx.strokeStyle=colors.floor;ctx.strokeText(z,x,y);ctx.fillStyle=colors.fg;ctx.fillText(z,x,y)}}
+  else{ctx.font=`700 ${Math.min(16,s*1.6)}px "IBM Plex Sans",sans-serif`;for(const a of AISLES.values()){const x=sx((a.minx+a.maxx)/2+.5),y=sy(a.maxy+1.6);if(x<-40||x>vw+40||y<-20||y>vh+20)continue;ctx.lineWidth=3;ctx.strokeStyle=colors.floor;ctx.strokeText(a.id,x,y);ctx.fillStyle=colors.fg;ctx.fillText(a.id,x,y)}}
   if(s>=16){ctx.font=`600 ${Math.min(11,s*.38)}px "IBM Plex Mono",monospace`;ctx.fillStyle=colors.fg;const x0=Math.max(0,Math.floor(view.x)),y0=Math.max(0,Math.floor(view.y)),x1=Math.min(W,Math.ceil(view.x+vw/s)),y1=Math.min(H,Math.ceil(view.y+vh/s));
     for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const li=LOC_AT[y*W+x];if(li>=0)ctx.fillText(LOCS[li].pos,sx(x+.5),sy(y+.5))}}
-  if(s>=7){ctx.font=`700 ${Math.min(12,s*.5)}px "Barlow",sans-serif`;ctx.fillStyle=colors.quai;for(const q of QUAIS){const x=sx(q.x+.5),y=sy(q.y+.5);if(x<-20||x>vw+20||y<-20||y>vh+20)continue;ctx.fillText(q.id,x+(q.x>=W-2?-s*1.6:0),y+(q.x>=W-2?0:(q.y>100?s*1.2:-s*1.2)))}}
+  if(s>=7){ctx.font=`700 ${Math.min(12,s*.5)}px "IBM Plex Sans",sans-serif`;ctx.fillStyle=colors.quai;for(const q of QUAIS){const x=sx(q.x+.5),y=sy(q.y+.5);if(x<-20||x>vw+20||y<-20||y>vh+20)continue;ctx.fillText(q.id,x+(q.x>=W-2?-s*1.6:0),y+(q.x>=W-2?0:(q.y>100?s*1.2:-s*1.2)))}}
   for(const p of PRINTERS)pin(p.x,p.y,p.type==='imprimante'?colors.quai:p.type==='depalettiseur'?colors.good:colors.poi,p.short||shortOf(p));
   for(const p of POIS)pin(p.x,p.y,colors.poi,(POI_TYPES[p.type]||'?')[0]);
   drawReports();
@@ -117,10 +117,10 @@ function drawArrows(s){const sz=Math.min(10,Math.max(4,s*.9)),step=Math.max(8,Ma
 function drawClosed(s){for(const a of AISLES.values()){if(a.st!=='fermee'||!a.corr)continue;if(!a.cb){let x0=1e9,y0=1e9,x1=-1,y1=-1;for(const i of a.corr){const x=i%W,y=(i/W)|0;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}a.cb=[x0,y0,x1,y1]}
   const[x0,y0,x1,y1]=a.cb,X=sx(x0),Y=sy(y0),Wd=(x1-x0+1)*s,Hd=(y1-y0+1)*s;if(X>vw||Y>vh||X+Wd<0||Y+Hd<0)continue;
   ctx.save();ctx.globalAlpha=.45;ctx.fillStyle=colors.bad;ctx.fillRect(X,Y,Wd,Hd);ctx.globalAlpha=1;ctx.strokeStyle=colors.bad;ctx.lineWidth=2;ctx.strokeRect(X,Y,Wd,Hd);
-  if(s>=3){ctx.translate(X+Wd/2,Y+Hd/2);if(Hd>Wd)ctx.rotate(-Math.PI/2);ctx.font=`800 ${Math.min(14,Math.max(9,s*1.1))}px "Barlow",sans-serif`;ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('FERMÉE',0,0)}ctx.restore()}}
+  if(s>=3){ctx.translate(X+Wd/2,Y+Hd/2);if(Hd>Wd)ctx.rotate(-Math.PI/2);ctx.font=`800 ${Math.min(14,Math.max(9,s*1.1))}px "IBM Plex Sans",sans-serif`;ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('FERMÉE',0,0)}ctx.restore()}}
 function pin(cx,cy,col,letter){const x=sx(cx+.5),y=sy(cy+.5);ctx.save();ctx.translate(x,y);ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(-4,-8,-12,-13,-12,-22);ctx.arc(0,-22,12,Math.PI,0);ctx.bezierCurveTo(12,-13,4,-8,0,0);ctx.fillStyle=col;ctx.fill();ctx.lineWidth=2;ctx.strokeStyle=colors.panel;ctx.stroke();
-  ctx.fillStyle='#fff';if(letter){ctx.font='700 13px "Barlow",sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(letter,0,-22)}else{ctx.beginPath();ctx.arc(0,-22,4.5,0,7);ctx.fill()}ctx.restore()}
-function numPin(cx,cy,n,done,cur){const x=sx(cx+.5),y=sy(cy+.5),r=cur?13:10;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fillStyle=done?colors.muted:cur?colors.accent:colors.route;ctx.fill();ctx.lineWidth=2;ctx.strokeStyle=colors.panel;ctx.stroke();ctx.fillStyle=cur?'#1d1600':'#fff';ctx.font=`700 ${cur?13:11}px "Barlow",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(n,x,y+.5)}
+  ctx.fillStyle='#fff';if(letter){ctx.font='700 13px "IBM Plex Sans",sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(letter,0,-22)}else{ctx.beginPath();ctx.arc(0,-22,4.5,0,7);ctx.fill()}ctx.restore()}
+function numPin(cx,cy,n,done,cur){const x=sx(cx+.5),y=sy(cy+.5),r=cur?13:10;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fillStyle=done?colors.muted:cur?colors.accent:colors.route;ctx.fill();ctx.lineWidth=2;ctx.strokeStyle=colors.panel;ctx.stroke();ctx.fillStyle=cur?'#1d1600':'#fff';ctx.font=`700 ${cur?13:11}px "IBM Plex Sans",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(n,x,y+.5)}
 
 function clampView(){const mw=vw/view.s,mh=vh/view.s;view.x=Math.min(Math.max(view.x,-mw*.6),W-mw*.4);view.y=Math.min(Math.max(view.y,-mh*.6),H-mh*.4)}
 function zoomAt(f,px,py){const ns=Math.min(48,Math.max(.8,view.s*f));const cx=view.x+px/view.s,cy=view.y+py/view.s;view.s=ns;view.x=cx-px/ns;view.y=cy-py/ns;clampView();draw()}
@@ -556,7 +556,7 @@ function nearLabel(x,y){for(let r=0;r<=6;r++)for(let dy=-r;dy<=r;dy++)for(let dx
 function drawReports(){const sel=state.sheet==='rep'?state.repSel:null;
   for(const r of repActive()){const x=sx(r.x+.5),y=sy(r.y+.5),s=r.id===sel?16:13;if(x<-30||x>vw+30||y<-30||y>vh+30)continue;
     ctx.save();ctx.globalAlpha=r.local?.65:1;ctx.beginPath();ctx.moveTo(x,y-s);ctx.lineTo(x+s*1.05,y+s*.8);ctx.lineTo(x-s*1.05,y+s*.8);ctx.closePath();ctx.fillStyle=rcol(r.type);ctx.fill();ctx.lineWidth=r.id===sel?3:2;ctx.strokeStyle=r.id===sel?colors.sel:colors.panel;ctx.stroke();
-    ctx.fillStyle='#fff';ctx.font=`800 ${Math.round(s*.85)}px "Barlow",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText((RT[r.type]||RT.autre).l,x,y+s*.22);ctx.restore()}}
+    ctx.fillStyle='#fff';ctx.font=`800 ${Math.round(s*.85)}px "IBM Plex Sans",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText((RT[r.type]||RT.autre).l,x,y+s*.22);ctx.restore()}}
 function repBadge(){const n=repActive().length,e=$('#repCount');e.hidden=!n;e.textContent=n}
 function repSave(){store.set('reports',REP.list);store.set('repq',REP.pend);store.set('repver',REP.ver)}
 function repChanged(){buildPen();repBadge();if(state.from&&state.to&&!tour){state.route=route(state.from,state.to);if(!state.sheet)renderSheet()}routeAlert();draw()}

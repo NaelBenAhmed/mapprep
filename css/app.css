@@ -237,3 +237,103 @@ details.fold textarea.inp{min-height:90px}
 .qopts button.ko{background:color-mix(in srgb,var(--bad) 15%,var(--panel));border-color:var(--bad)}
 .qprog{height:6px;border-radius:999px;background:var(--panel2);overflow:hidden}
 .qprog i{display:block;height:100%;background:var(--accent)}
+
+/* ===== Style « outil pro » (sobre, plat) : surcharge les règles ci-dessus ===== */
+
+:root{
+  --bg:#f5f6f7; --panel:#ffffff; --panel2:#f5f6f7; --fg:#15191e; --muted:#646b75; --line:#e2e5e9;
+  --accent:#15191e; --accent-ink:#ffffff; --route:#2457c5; --route-case:#ffffff;
+  --good:#1e7a45; --bad:#b8322a; --warn:#a86a00;
+  --sel:#e09a00;
+  --f-display:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --r:8px; --shadow:0 1px 2px rgb(15 20 30/.06),0 6px 16px rgb(15 20 30/.08);
+}
+:root[data-theme="dark"]{
+  --bg:#0e1114; --panel:#161a1f; --panel2:#1c2127; --fg:#e8ebee; --muted:#959ca6; --line:#2a3038;
+  --accent:#e8ebee; --accent-ink:#0e1114; --route:#6b9bff; --sel:#f0b429;
+  --good:#46b874; --bad:#ec6a5f; --warn:#d9a13a;
+  --shadow:0 1px 2px rgb(0 0 0/.4),0 6px 16px rgb(0 0 0/.35)}
+
+body{font-size:15.5px;letter-spacing:0}
+.wrap{gap:12px}
+
+/* Titres : casse normale, plus de condensé en capitales */
+h1.title,.mtitle{font-family:var(--f-body);text-transform:none;letter-spacing:-.01em;font-weight:600}
+h1.title{font-size:22px}
+.mtitle{font-size:20px}
+.lbl{text-transform:none;letter-spacing:0;font-size:13px;font-weight:600;color:var(--muted)}
+.big,.kpi b,.planned b,.daysum b,.bigin{font-family:var(--f-body);font-weight:600;letter-spacing:-.02em}
+.big{font-size:30px}
+.kpi b{font-size:22px}
+.kpi span{text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:500}
+
+/* Cartes : à plat, bord fin, coins discrets */
+.card{border-radius:var(--r);border-color:var(--line);box-shadow:none;padding:14px 16px}
+.kpi,.list li,.acc li,.stops li,.rlist li{border-radius:6px}
+.kpi{background:none;border:1px solid var(--line)}
+.sub,.mbox details{border-radius:6px;background:none}
+.sub>summary,.mbox summary,details.fold summary{font-weight:600}
+
+/* Boutons : une couleur d'action (encre), le reste en contour */
+.btn{border-radius:6px;font-weight:600;font-size:15px;padding:11px 14px;background:var(--panel);border-color:var(--line)}
+.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.btn.blue{background:var(--route)}
+.btn.xl{font-family:var(--f-body);text-transform:none;letter-spacing:0;font-size:17px;font-weight:600;border-radius:6px;padding:15px}
+.linkbtn{font-weight:600}
+.inp{border-radius:6px;background:var(--panel);font-size:16px}
+.srow input{border-radius:6px;font-size:16px}
+
+/* Sélecteurs : contour + coche visuelle plutôt que gros aplats jaunes */
+.types button,.days button,.rtypes button,.qopts button{border-radius:6px;background:var(--panel);font-weight:600}
+.types button[aria-pressed="true"],.days button[aria-pressed="true"]{background:var(--fg);color:var(--panel)}
+.types button[aria-pressed="true"] small,.days button[aria-pressed="true"] small{color:color-mix(in srgb,var(--panel) 75%,transparent)}
+.rtypes button[aria-pressed="true"]{background:var(--fg);color:var(--panel)}
+.seg{border-radius:6px} .seg button{border-radius:4px;font-weight:600}
+.chip,.badge,.mchip,.pill{border-radius:4px}
+.chip{font-weight:500}
+.chip.dyn{background:none}
+.quick button,.sugg button{border-radius:6px;font-weight:600;background:var(--panel)}
+.tcard{border:1px solid var(--line);border-top:3px solid var(--fg)}
+.tcard.late{border-top-color:var(--bad)}
+.bar{height:8px;border:0;border-radius:2px} .bar i{border-radius:2px}
+.qprog,.qprog i{border-radius:2px} .qprog i{background:var(--route)}
+.hbar i{border-radius:2px}
+
+/* Barre d'onglets : indicateur fin au lieu de la pastille jaune */
+nav.tabbar button{font-weight:500;position:relative}
+nav.tabbar .ico{width:auto;height:26px;border-radius:0}
+nav.tabbar button[aria-selected="true"]{color:var(--fg);font-weight:600}
+nav.tabbar button[aria-selected="true"] .ico{background:none;color:var(--fg)}
+nav.tabbar button[aria-selected="true"]::before{content:"";position:absolute;top:-1px;left:28%;right:28%;height:2px;background:var(--fg)}
+
+/* Plan : éléments flottants plus discrets */
+.searchcard{border-radius:var(--r);border:1px solid var(--line)}
+.fab button{border-radius:6px}
+.fab button.repfab{background:var(--panel);color:var(--warn);border:1px solid var(--line)}
+.hint{background:var(--fg);color:var(--panel);border-radius:6px;font-weight:600}
+.syncpill{border-radius:6px;font-weight:500;box-shadow:none}
+.sheet>.card{border-radius:var(--r)}
+
+/* Annonces : bandeau neutre avec liseré, plus d'aplat jaune */
+.ann{background:var(--panel);color:var(--fg);border-left:3px solid var(--route);font-weight:500;border-bottom:1px solid var(--line)}
+.ann.alerte{background:color-mix(in srgb,var(--bad) 8%,var(--panel));color:var(--fg);border-left-color:var(--bad)}
+.ann button{background:none;color:var(--muted)}
+
+/* Assistant */
+.msg{border-radius:10px}
+.msg.me{background:var(--fg);color:var(--panel);border-bottom-right-radius:3px}
+.msg.bot{border-bottom-left-radius:3px}
+.cin input{border-radius:6px}
+.cin button{border-radius:6px;background:var(--fg);color:var(--panel)}
+
+/* Fenêtres */
+.mbox{border-radius:10px}
+.mclose{border-radius:6px;background:none}
+.qbtn{border-radius:6px}
+.weeknav button{border-radius:6px}
+
+/* Connexion */
+#gate .glogo{font-size:22px;font-weight:600;letter-spacing:-.01em}
+.inp.bigin{font-size:40px;font-weight:500;padding:8px}
+.btn.xl:disabled{opacity:.3}
