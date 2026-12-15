@@ -211,7 +211,7 @@ $('#whereBtn').onclick=()=>{state.sheet='where';renderSheet();setTimeout(()=>{co
    la correspondance à chaque fois que tu indiques où tu es pendant que le GPS répond.
    Dès 2 points éloignés, ta position GPS s'affiche en direct (point bleu). */
 const geo={pos:null,last:null,watch:null,calib:store.get('calib',[]),msg:'',model:null,
-  status(){if(this.msg)return this.msg;return this.calib.length>=2?'GPS calé sur le plan ('+this.calib.length+' points).':'Le plus fiable : tape l\'emplacement devant toi. Le GPS se cale tout seul au fil de tes positions.'},
+  status(){if(this.msg)return this.msg;return this.calib.length>=2?'GPS calé sur le plan ('+this.calib.length+' points).':'Tape l\'emplacement devant toi.'},
   setMsg(m){this.msg=m;const e=$('#whereMsg');if(e)e.textContent=m},
   locate(){if(!navigator.geolocation){this.setMsg('Le GPS n\'est pas disponible sur cet appareil. Tape l\'emplacement devant toi.');return}
     this.setMsg('Recherche du signal GPS…');$('#locBtn').classList.add('on');
@@ -252,7 +252,14 @@ let S=store.get('quota',null)||{set:{h:7,d:5,pause:30,prime:131.59,rate:{hyper:1
 S.hrs=S.hrs||{};S.plan=S.plan||{};S.data=S.data||{};S.fmt=S.fmt||'hyper';
 let TM=store.get('timer',null);
 // Quiz (score synchronisé avec le compte), FAQ et annonces des administrateurs (récupérées avec les signalements)
-let QZ=store.get('quiz',null)||{best:null,last:null,n:0};
+let QZ=store.get('quiz2',null)||{byId:{},at:0};
+// Réglages communs (quotas, prime, heures) : fixés par les administrateurs, appliqués à tout le monde
+let GSET=store.get('gset',null);
+function applyGset(){if(!GSET)return;const s=S.set;['h','d','pause','prime'].forEach(k=>{if(GSET[k]!=null)s[k]=GSET[k]});FM.forEach(([k])=>{if(GSET[k]>0)s.rate[k]=GSET[k]})}
+applyGset();
+let setT=0;
+function settingsPush(){if(!isAdmin())return;clearTimeout(setT);setT=setTimeout(()=>{const s=S.set,set={h:s.h,d:s.d,pause:s.pause,prime:s.prime};FM.forEach(([k])=>set[k]=s.rate[k]);
+  REP.pend=REP.pend.filter(o=>o.action!=='settings_set');REP.pend.push({action:'settings_set',set});GSET=set;store.set('gset',GSET);repSave();flash('Réglages enregistrés pour tous.');repFlush()},1200)}
 let FAQL=store.get('faq',[]),ANNL=store.get('ann',[]),ANNREAD=store.get('annlu',[]);
 const saveS=()=>{store.set('quota',S);if(window.acct)acct.dirty()},saveT=()=>store.set('timer',TM);
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -337,16 +344,16 @@ function renderProfil(){
   $('#weekCard').innerHTML=`<div class="lbl">Semaine</div><div class="kpis"><div class="kpi"><b>${f2(H)} h</b><span>heures éq.</span></div><div class="kpi"><b>${f2(WH)} h</b><span>travaillées</span></div><div class="kpi"><b>${Math.round(avg*100)} %</b><span>rendement</span></div></div>
     <div class="bar${avg>=1?' ok':''}"><i style="width:${Math.min(100,avg*100)}%"></i></div>
     <table class="tbl"><tr><td>Jours travaillés</td><td>${worked}</td></tr><tr><td>Colis de la semaine</td><td>${f0(calcs.reduce((a,x)=>a+x.c,0))}</td></tr><tr><td>Objectif de la semaine</td><td>${f2(obj)} h</td></tr></table>
-    ${worked>S.set.d?`<p class="note">Jour supplémentaire : heures supplémentaires au-delà de ${S.set.d} jours.</p>`:''}`;
+    `;
   const ms=monthStats(k),mavg=ms.W?ms.H/ms.W:0,mg=ms.H-ms.W;const mn=new Date(k+'T12:00:00').toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
   $('#monthCard').innerHTML=`<div class="lbl">Mois de ${mn}</div><div class="kpis"><div class="kpi"><b>${Math.round(mavg*100)} %</b><span>rendement</span></div><div class="kpi"><b>${ms.n}</b><span>jours</span></div><div class="kpi"><b>${mg>=0?'+':''}${f2(mg)} h</b><span>écart à 100 %</span></div></div>
-    <p class="note">La prime demande une moyenne de 100 % ou plus sur tous les jours travaillés du mois. Heures travaillées : ${f2(ms.W)} h${ms.OT>0?' (dont '+f2(ms.OT)+' h supplémentaires)':''}.</p>
+    <p class="note">${f2(ms.W)} h travaillées${ms.OT>0?' (dont '+f2(ms.OT)+' h sup.)':''}</p>
     ${ms.n?`<div><span class="pill${mavg>=1?' ok':''}">${mavg>=1?'Au standard pour l\'instant : prime de '+f2(S.set.prime||0)+' €':'Sous le standard pour l\'instant ('+Math.round(mavg*100)+' %)'}</span></div>`:''}`;
-  renderSettings();renderAdmin();renderQuizCard();
+  $('#setFold').hidden=!isAdmin();if(isAdmin())renderSettings();renderAdmin();renderQuizCard();
 }
 function renderSettings(){const g=$('#setgrid');if(g.dataset.ok)return;g.dataset.ok=1;
   g.innerHTML=`<label for="s_h">Heures par jour</label><input class="inp" id="s_h" type="number" step="0.25" inputmode="decimal" value="${S.set.h}"><label for="s_d">Jours par semaine</label><input class="inp" id="s_d" type="number" inputmode="numeric" value="${S.set.d}"><label for="s_pz">Pause déduite d'un planning (min)</label><input class="inp" id="s_pz" type="number" inputmode="numeric" value="${S.set.pause==null?30:S.set.pause}"><label for="s_p">Prime (€)</label><input class="inp" id="s_p" type="number" inputmode="decimal" value="${S.set.prime||0}">`+FM.map(([k,n])=>`<label for="r_${k}">${n} (colis/h)</label><input class="inp" id="r_${k}" type="number" inputmode="numeric" value="${S.set.rate[k]}">`).join('');
-  g.addEventListener('change',()=>{let v=parseFloat($('#s_h').value);if(v>0)S.set.h=v;v=parseInt($('#s_d').value,10);if(v>0)S.set.d=v;v=parseFloat($('#s_p').value);if(v>=0)S.set.prime=v;v=parseInt($('#s_pz').value,10);if(v>=0)S.set.pause=v;FM.forEach(([k])=>{const r=parseFloat($('#r_'+k).value);if(r>0)S.set.rate[k]=r});saveS();renderProfil()})}
+  g.addEventListener('change',()=>{let v=parseFloat($('#s_h').value);if(v>0)S.set.h=v;v=parseInt($('#s_d').value,10);if(v>0)S.set.d=v;v=parseFloat($('#s_p').value);if(v>=0)S.set.prime=v;v=parseInt($('#s_pz').value,10);if(v>=0)S.set.pause=v;FM.forEach(([k])=>{const r=parseFloat($('#r_'+k).value);if(r>0)S.set.rate[k]=r});saveS();settingsPush();renderProfil()})}
 /* lecture du planning collé (même logique que Quota colis) */
 const isoMonday=(y,w)=>{const j=new Date(y,0,4);j.setDate(j.getDate()-((j.getDay()+6)%7)+(w-1)*7);return j};
 const parsePlan=txt=>GP.parsePlan(txt,S.set.pause);
@@ -378,7 +385,7 @@ const HOWTO=[
   {k:/(FORMAT|LIRE|LECTURE|COMPRENDRE).*(EMPLACEMENT|ADRESSE|CODE)|EMPLACEMENT.*(VEUT DIRE|SIGNIFIE)/,a:'<p>Un emplacement s\'écrit <b>Zone-Allée-Position</b>, par exemple <span class="code">B-07-012</span> : zone B, allée B-07, position 012. Tu peux le taper sans tirets : « b07012 ».</p>'},
   {k:/PRIME.*(MARCHE|CALCUL|COMMENT|CONDITION)|COMMENT.*PRIME/,a:'<p>La prime ({P} €) demande une moyenne de <b>100 % ou plus</b> sur tous les jours travaillés du mois. Le pourcentage d\'un jour = heures équivalentes (colis ÷ quota du type) ÷ heures travaillées.</p>'},
 ];
-const SUGG0=['Où est B-07-012 ?','Faire le quiz','Signalements en cours','Imprimante la plus proche','Sens de l\'allée A-03','Temps pour 200 colis hyper','Où j\'en suis ?','Comment ajouter un repère ?'];
+const SUGG0=['Où est B-07-012 ?','Signalements en cours','Imprimante la plus proche','Sens de l\'allée A-03','Temps pour 200 colis hyper','Où j\'en suis ?','Comment ajouter un repère ?'];
 let CHAT=store.get('chat',[]);
 const fromT=()=>state.from||(START0?T.start():null);
 function distTxt(t){const f=fromT();if(!f||!REACH)return'';const r=route(f,t);if(!r)return'';return`<p class="small">Depuis ${esc(f.label)} : environ <b>${fmtTime(r.len)}</b> (${Math.round(r.len*CELL_M)} m).</p>`}
@@ -394,7 +401,7 @@ function answer(raw){const q=strip(raw).replace(/[’']/g,"'").replace(/\s+/g,' 
   if(/^(MERCI|OK|D'ACCORD|SUPER|PARFAIT|TOP|CIMER)\b/.test(q))return{h:'<p>Avec plaisir. Bon courage pour la prépa !</p>'};
   // Réponses écrites par les administrateurs (prioritaires)
   const fq=GP.faqFind(raw,FAQL);if(fq)return{h:'<p>'+esc(fq.a).replace(/\n/g,'<br>')+'</p><p class="small">Réponse de l\'équipe encadrante.</p>'};
-  if(/QUIZ|ME TESTER|TESTER MES|TEST DE CONNAISSANCE/.test(q))return{h:'<p>Le quiz pose '+QN+' questions sur le sens de circulation, les emplacements, les quotas, la prime et les signalements.'+(QZ.last?' Ton dernier score : <b>'+QZ.last.s+'/'+QZ.last.n+'</b>.':'')+'</p>',a:[{label:'Lancer le quiz',fn:quizStart}]};
+  if(/QUIZ|ME TESTER|TESTER MES|TEST DE CONNAISSANCE/.test(q))return QUIZL.length?{h:'<p>Quiz disponibles :</p><ul>'+QUIZL.map(z=>'<li>'+esc(z.title)+(myQ(z.id)?' · '+qzTxt(myQ(z.id).best):'')+'</li>').join('')+'</ul>',a:QUIZL.slice(0,3).map(z=>({label:z.title,fn:()=>quizRun(z.id)}))}:{h:'<p>Aucun quiz pour l\'instant.</p>'};
   if(/ANNONCE|MESSAGE (DU |DES )?(CHEF|ADMIN)|INFO DU JOUR/.test(q)){const an=annActive();return{h:an.length?'<p>Annonces en cours :</p><ul>'+an.map(a=>'<li>'+(a.level==='alerte'?'⚠ ':'')+esc(a.text)+'</li>').join('')+'</ul>':'<p>Aucune annonce en cours.</p>'}}
   if(/^(AIDE|HELP|\?)$|QUE SAIS|TU (PEUX|SAIS)|QUOI DEMANDER|QUESTIONS/.test(q))return{h:'<p>Je peux t\'aider pour :</p><ul><li>trouver un emplacement, une allée, un quai ou une imprimante, et t\'y emmener ;</li><li>le sens de circulation des allées ;</li><li>le temps prévu selon le nombre de colis et le type ;</li><li>ton avancement du jour et la prime ;</li><li>l\'utilisation de l\'appli (mission, repères, planning, compte…).</li></ul><p class="small">Je réponds uniquement avec les infos de l\'appli. Pour un process d\'entrepôt, demande à ton chef d\'équipe.</p>',s:SUGG0};
   // Signalements participatifs
@@ -413,7 +420,7 @@ function answer(raw){const q=strip(raw).replace(/[’']/g,"'").replace(/\s+/g,' 
   // Quotas et temps prévus
   const fm=FM.find(([k])=>q.includes(k.toUpperCase()));const nc=q.match(/(\d{1,5})\s*(COLIS|C\b)/)||(fm&&q.match(/\b(\d{1,5})\b/));
   if(nc&&(fm||/COLIS/.test(q))&&!ai){const n=parseInt(nc[1],10);if(!fm)return{h:`<p>Pour ${f0(n)} colis, ça dépend du type :</p><ul>${FM.map(([k,nm])=>`<li>${nm} : <b>${fd(n/S.set.rate[k]*60)}</b></li>`).join('')}</ul>`};const[k,nm]=fm;return{h:`<p>${f0(n)} colis en ${nm} (${S.set.rate[k]} colis/h) : temps prévu <b>${fd(n/S.set.rate[k]*60)}</b>.</p>`,a:[tabBtn('Prod')]}}
-  if(/QUOTA|CADENCE|COLIS.?(\/|PAR).?H|RYTHME|COMBIEN DE COLIS/.test(q)&&!/PRIME/.test(q)){if(fm){const[k,nm]=fm;return{h:`<p>Quota ${nm} : <b>${S.set.rate[k]} colis/h</b>, soit ${f0(S.set.rate[k]*dh(todayK()))} colis pour une journée de ${f2(dh(todayK()))} h.</p>`}}return{h:`<p>Quotas actuels :</p><ul>${FM.map(([k,nm])=>`<li>${nm} : <b>${S.set.rate[k]} colis/h</b></li>`).join('')}</ul><p class="small">Ils se règlent dans Profil › Réglages.</p>`}}
+  if(/QUOTA|CADENCE|COLIS.?(\/|PAR).?H|RYTHME|COMBIEN DE COLIS/.test(q)&&!/PRIME/.test(q)){if(fm){const[k,nm]=fm;return{h:`<p>Quota ${nm} : <b>${S.set.rate[k]} colis/h</b>, soit ${f0(S.set.rate[k]*dh(todayK()))} colis pour une journée de ${f2(dh(todayK()))} h.</p>`}}return{h:`<p>Quotas actuels :</p><ul>${FM.map(([k,nm])=>`<li>${nm} : <b>${S.set.rate[k]} colis/h</b></li>`).join('')}</ul><p class="small">Fixés par l\'équipe encadrante.</p>`}}
   // Chrono en cours
   if(/CHRONO|MINUTEUR|TIMER|TEMPS RESTANT|IL ME RESTE COMBIEN DE TEMPS/.test(q)&&!/COMMENT/.test(q)){if(!TM)return{h:'<p>Aucun chrono en cours. Démarre une mission dans l\'onglet Prod.</p>',a:[tabBtn('Prod')]};const l=tLeft();return{h:TM.up?`<p>Mission « ${esc(TM.label)} » : ${fc(l)} passées${TM.run?'':' (en pause)'}.</p>`:`<p>${nameOf(TM.f)} · ${f0(TM.n)} colis : ${l>0?'il reste <b>'+fc(l)+'</b>':'temps dépassé de <b>'+fc(l).replace('+','')+'</b>'}${TM.run?'':' (en pause)'}.</p>`,a:[tabBtn('Prod')]}}
   // Prime
@@ -434,7 +441,7 @@ function answer(raw){const q=strip(raw).replace(/[’']/g,"'").replace(/\s+/g,' 
   if(/^(DEP|DEPART|ZONE DE DEPART)/.test(words))return{h:'<p>La zone de départ préparation est le point de départ par défaut.</p>',a:[goBtn(T.start())]};
   return{h:'<p>Je n\'ai pas compris, ou l\'info n\'est pas dans l\'appli. Essaie avec un emplacement (ex. « B-07-012 »), un quai, une imprimante, ou une question sur le sens des allées, les quotas ou ta journée.</p><p class="small">Pour les process d\'entrepôt, demande à ton chef d\'équipe.</p>',s:SUGG0}}
 function chatRender(){const box=$('#msgsIn');
-  box.innerHTML=(CHAT.length?'':`<div class="msg bot"><p>Salut ! Pose-moi une question sur le plan, les allées, les quotas ou ta journée. Je fonctionne sans réseau.</p></div>`)+CHAT.map(m=>m.me?`<div class="msg me">${esc(m.t)}</div>`:`<div class="msg bot">${m.h}</div>`).join('');
+  box.innerHTML=(CHAT.length?'':`<div class="msg bot"><p>Pose-moi ta question.</p></div>`)+CHAT.map(m=>m.me?`<div class="msg me">${esc(m.t)}</div>`:`<div class="msg bot">${m.h}</div>`).join('');
   // Les boutons d'action (Y aller, Ouvrir…) restent sur la dernière réponse uniquement.
   const last=CHAT[CHAT.length-1];if(last&&!last.me&&last.live&&last.live.length){const row=document.createElement('div');row.className='btnrow';last.live.forEach((x,j)=>{const b=document.createElement('button');b.className='btn'+(j?'':' primary');b.textContent=x.label;b.onclick=x.fn;row.appendChild(b)});box.lastElementChild.appendChild(row)}
   const s=(last&&!last.me&&last.s)||(CHAT.length?[]:SUGG0);$('#sugg').innerHTML=s.map(x=>`<button>${esc(x)}</button>`).join('');$('#sugg').hidden=!s.length;$('#sugg').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>chatAsk(s[i]));
@@ -478,20 +485,20 @@ var acct=(()=>{const ENDPOINT='https://script.google.com/macros/s/AKfycbwUik2hqO
   async function bhash(code){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('mapprep-badge|'+String(code).trim()));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
   async function badgeFlow(){const code=await scanCode('Scanne ton badge');if(!code)return;err='';msg='Connexion…';render(true);
     try{const r=await call({action:'badge_login',badge:await bhash(code)});
-      if(r.ok){A={name:r.name,display:r.name,hash:r.hash,updated:r.updated,synced:Date.now(),admin:!!r.admin,badge:true};if(r.data&&r.data.quota)apply(r.data);msg='Connecté avec ton badge.';save();render();return}
+      if(r.ok){A={name:r.name,display:r.name,hash:r.hash,updated:r.updated,synced:Date.now(),admin:!!r.admin,badge:true};if(r.data&&r.data.quota)apply(r.data);msg='';save();render();return}
       if(r.error!=='no_badge')throw r.error;pendingBadge=code;msg=''}catch(e){err=ERR[e]||'Connexion impossible. Vérifie le réseau.';msg=''}render()}
   async function badgeRegister(){const n=$('#acBName').value.trim();if(!n){err='Indique ton prénom et ton nom.';render();return}const code=pendingBadge;$('#acBGo').disabled=true;err='';msg='Création du compte…';render(true);
     try{const h=await hash(n,'badge:'+code),up=Date.now();const r=await call({action:'register',name:n,hash:h,badge:await bhash(code),data:payload(),updated:up});if(!r.ok)throw r.error;
-      A={name:n.toLowerCase(),display:n,hash:h,updated:up,synced:Date.now(),admin:!!r.admin,badge:true};pendingBadge=null;msg='Compte créé. La prochaine fois, scanne juste ton badge.';save()}
+      A={name:n.toLowerCase(),display:n,hash:h,updated:up,synced:Date.now(),admin:!!r.admin,badge:true};pendingBadge=null;msg='';save()}
     catch(e){err=ERR[e]||'Création impossible. Vérifie le réseau.';msg=''}render()}
   async function linkBadge(){const code=await scanCode('Scanne ton badge');if(!code)return;
-    try{const r=await call({action:'link_badge',name:A.name,hash:A.hash,badge:await bhash(code)});if(!r.ok)throw r.error;A.badge=true;save();msg='Badge associé : tu peux maintenant te connecter en le scannant.';err=''}
+    try{const r=await call({action:'link_badge',name:A.name,hash:A.hash,badge:await bhash(code)});if(!r.ok)throw r.error;A.badge=true;save();msg='Badge associé.';err=''}
     catch(e){err=ERR[e]||'Association impossible pour l\'instant.'}render()}
   async function hash(n,p){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('mapprep|'+n.trim().toLowerCase()+'|'+p));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
   async function call(o){const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o),redirect:'follow'});return r.json()}
   const cut=()=>iso(new Date(Date.now()-150*864e5));
   function payload(){const c=cut(),f=o=>{const r={};Object.keys(o||{}).forEach(k=>{if(k>=c)r[k]=o[k]});return r};return{quota:Object.assign({},S,{data:f(S.data),hrs:f(S.hrs),plan:f(S.plan)}),pois:POIS,quiz:QZ}}
-  function apply(d){if(d&&d.quiz&&d.quiz.last&&(!QZ.last||d.quiz.last.at>QZ.last.at)){QZ=d.quiz;store.set('quiz',QZ)}if(d&&d.quota&&d.quota.set){const c=cut(),old={};Object.keys(S.data).forEach(k=>{if(k<c)old[k]=S.data[k]});S=Object.assign({hrs:{},plan:{},data:{},fmt:'hyper'},d.quota);S.data=Object.assign(old,S.data||{});store.set('quota',S)}
+  function apply(d){if(d&&d.quiz&&d.quiz.byId&&(d.quiz.at||0)>(QZ.at||0)){QZ=d.quiz;store.set('quiz2',QZ)}if(d&&d.quota&&d.quota.set){const c=cut(),old={};Object.keys(S.data).forEach(k=>{if(k<c)old[k]=S.data[k]});S=Object.assign({hrs:{},plan:{},data:{},fmt:'hyper'},d.quota);applyGset();S.data=Object.assign(old,S.data||{});store.set('quota',S)}
     if(d&&Array.isArray(d.pois)){POIS=d.pois;store.set('pois',POIS);renderPois();draw()}$('#setgrid').dataset.ok='';if(curView==='Profil')renderProfil();if(curView==='Prod')renderProd()}
   const save=()=>store.set('acct',A);
   function dirty(){if(!A)return;A.updated=Date.now();A.pending=true;save();clearTimeout(timer);timer=setTimeout(push,2500)}
@@ -503,20 +510,20 @@ var acct=(()=>{const ENDPOINT='https://script.google.com/macros/s/AKfycbwUik2hqO
       if(r.updated>(A.updated||0)&&!A.pending){apply(r.data);A.updated=r.updated}else if(A.pending||(A.updated||0)>r.updated){A.pending=true;push()}A.synced=Date.now();save();err=''}catch(e){err='Pas de réseau : la synchro se fera plus tard.'}render()}
   async function connect(isNew){const n=$('#acName').value.trim(),p=$('#acPwd').value;if(!n||!p){err=ERR.missing;render();return}
     $('#acGo').disabled=$('#acNew').disabled=true;err='';msg=isNew?'Création du compte…':'Connexion…';render(true);
-    try{const h=await hash(n,p);if(isNew){const up=Date.now();const r=await call({action:'register',name:n,hash:h,data:payload(),updated:up});if(!r.ok)throw r.error;A={name:n.toLowerCase(),display:n,hash:h,updated:up,synced:Date.now(),admin:!!r.admin};msg='Compte créé. Tes données sont sauvegardées.'}
-      else{const r=await call({action:'login',name:n,hash:h});if(!r.ok)throw r.error;A={name:n.toLowerCase(),display:n,hash:h,updated:r.updated,synced:Date.now(),admin:!!r.admin,badge:!!r.badge};if(r.data&&r.data.quota)apply(r.data);msg='Connecté. Tes données ont été récupérées.'}save()}
+    try{const h=await hash(n,p);if(isNew){const up=Date.now();const r=await call({action:'register',name:n,hash:h,data:payload(),updated:up});if(!r.ok)throw r.error;A={name:n.toLowerCase(),display:n,hash:h,updated:up,synced:Date.now(),admin:!!r.admin};msg=''}
+      else{const r=await call({action:'login',name:n,hash:h});if(!r.ok)throw r.error;A={name:n.toLowerCase(),display:n,hash:h,updated:r.updated,synced:Date.now(),admin:!!r.admin,badge:!!r.badge};if(r.data&&r.data.quota)apply(r.data);msg=''}save()}
     catch(e){err=ERR[e]||'Connexion impossible. Vérifie le réseau.';msg=''}render()}
   function render(keep){const off=!ENDPOINT||ENDPOINT.startsWith('__');$('#gate').hidden=!!(A||off);const el=A||off?$('#acctCard'):$('#gateCard');if(!el)return;
     if(!A)$('#acctCard').innerHTML='';else $('#gateCard').innerHTML='';
     if(off){el.innerHTML='<div class="lbl">Mon compte</div><p class="note">Les comptes ne sont pas disponibles pour l\'instant.</p>';return}
-    if(A){const t=A.synced?new Date(A.synced).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'';el.innerHTML=`<div class="lbl">Mon compte</div><div class="hrow"><b style="font-size:20px">${esc(A.display||A.name)}${A.admin?' <span class="chip dyn">Admin</span>':''}</b><button class="btn" id="acOut" style="padding:8px 12px">Se déconnecter</button></div><p class="note">${err?esc(err):A.pending?'Synchronisation en attente…':'Données synchronisées'+(t?' à '+t:'')+'. Sur un autre téléphone, connecte-toi avec '+(A.badge?'ton badge ou ':'')+'le même nom et mot de passe.'}</p>${msg?`<p class="note" style="color:var(--good)">${esc(msg)}</p>`:''}${A.badge?'':'<button class="btn" id="acLink">Associer mon badge</button>'}`;
+    if(A){const t=A.synced?new Date(A.synced).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'';el.innerHTML=`<div class="lbl">Mon compte</div><div class="hrow"><b style="font-size:20px">${esc(A.display||A.name)}${A.admin?' <span class="chip dyn">Admin</span>':''}</b><button class="btn" id="acOut" style="padding:8px 12px">Se déconnecter</button></div><p class="note">${err?esc(err):A.pending?'Synchronisation en attente…':'Synchronisé'+(t?' à '+t:'')}</p>${msg?`<p class="note" style="color:var(--good)">${esc(msg)}</p>`:''}${A.badge?'':'<button class="btn" id="acLink">Associer mon badge</button>'}`;
       $('#acOut').onclick=()=>{A=null;store.set('acct',null);msg='';err='';render()};const lk=$('#acLink');if(lk)lk.onclick=linkBadge;msg='';if(typeof renderAdmin==='function'&&curView==='Profil')renderAdmin();return}
     const view=pendingBadge?'badge':'login';
     if(el.dataset.v===view&&$('#acMsg')){const m=$('#acMsg');m.textContent=err||msg;m.style.color=err?'var(--bad)':'';el.querySelectorAll('button').forEach(b=>b.disabled=!!keep);return}
     el.dataset.v=view;
-    if(pendingBadge){el.innerHTML=`<div class="lbl">Nouveau badge</div><p class="note">Ce badge n'a pas encore de compte. Indique ton prénom et ton nom pour le créer : ensuite, il suffira de scanner ton badge.</p><input class="inp" id="acBName" autocomplete="name" placeholder="Prénom Nom" enterkeyhint="go"><div class="btnrow"><button class="btn primary" id="acBGo">Créer mon compte</button><button class="btn" id="acBNo">Annuler</button></div><p class="note" id="acMsg" style="${err?'color:var(--bad)':''}">${esc(err||msg)}</p>`;
+    if(pendingBadge){el.innerHTML=`<div class="lbl">Nouveau badge</div><p class="note">Badge inconnu : indique ton nom pour créer ton compte.</p><input class="inp" id="acBName" autocomplete="name" placeholder="Prénom Nom" enterkeyhint="go"><div class="btnrow"><button class="btn primary" id="acBGo">Créer mon compte</button><button class="btn" id="acBNo">Annuler</button></div><p class="note" id="acMsg" style="${err?'color:var(--bad)':''}">${esc(err||msg)}</p>`;
       $('#acBGo').onclick=badgeRegister;$('#acBName').onkeydown=e=>{if(e.key==='Enter')badgeRegister()};$('#acBNo').onclick=()=>{pendingBadge=null;err='';msg='';render()};return}
-    el.innerHTML=`<button class="btn primary xl" id="acBadge">Scanner mon badge</button><p class="note" style="text-align:center">ou avec un nom et un mot de passe :</p><input class="inp" id="acName" autocomplete="username" placeholder="Nom (ex. prénom.nom)"><input class="inp" id="acPwd" type="password" autocomplete="current-password" placeholder="Mot de passe"><div class="btnrow"><button class="btn" id="acGo">Se connecter</button><button class="btn" id="acNew">Créer un compte</button></div><p class="note" id="acMsg" style="${err?'color:var(--bad)':''}">${esc(err||msg)}</p>`;
+    el.innerHTML=`<button class="btn primary xl" id="acBadge">Scanner mon badge</button><p class="note" style="text-align:center">ou</p><input class="inp" id="acName" autocomplete="username" placeholder="Nom (ex. prénom.nom)"><input class="inp" id="acPwd" type="password" autocomplete="current-password" placeholder="Mot de passe"><div class="btnrow"><button class="btn" id="acGo">Se connecter</button><button class="btn" id="acNew">Créer un compte</button></div><p class="note" id="acMsg" style="${err?'color:var(--bad)':''}">${esc(err||msg)}</p>`;
     $('#acBadge').onclick=badgeFlow;$('#acGo').onclick=()=>connect(false);$('#acNew').onclick=()=>connect(true)}
   addEventListener('online',push);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&A)pull()});
   return{dirty,render,call,err:e=>ERR[e],who:()=>A,start(){render();if(A&&ENDPOINT&&!ENDPOINT.startsWith('__'))pull()}}})();
@@ -560,7 +567,7 @@ function repSheetHtml(){const act=repActive();
     <div class="small">Lieu : <b>${at?esc(at.label):'à choisir'}</b></div><div class="btnrow"><button class="btn" id="repPlace">Toucher le plan</button>${state.from?'<button class="btn" id="repHere">Ma position</button>':''}</div>
     <input class="inp" id="repNote" maxlength="140" placeholder="Détail (facultatif)" value="${esc(repDraft.note)}">
     ${isAdmin()?`<label class="lbl" for="repDur">Durée (admin)</label><select class="inp" id="repDur">${[['','Par défaut selon le type'],['3600000','1 heure'],['28800000','8 heures'],['86400000','24 heures'],['604800000','7 jours'],['2592000000','30 jours'],['0','Permanent (jusqu\'à « C\'est réglé »)']].map(([v,l])=>`<option value="${v}"${repDraft.dur===v?' selected':''}>${l}</option>`).join('')}</select>`:''}<div class="btnrow"><button class="btn primary" id="repSend"${repDraft.type&&at?'':' disabled'}>Envoyer</button><button class="btn" id="repCancel">Annuler</button></div>
-    ${REP.off?'<p class="note">Signalements visibles par toi seul pour l\'instant : le serveur n\'est pas encore à jour. Ils partiront automatiquement.</p>':''}${act.length?`<button class="linkbtn" id="repSeeAll">Voir les ${act.length} signalement${act.length>1?'s':''} en cours</button>`:''}</div>`}
+    ${act.length?`<button class="linkbtn" id="repSeeAll">Voir les ${act.length} signalement${act.length>1?'s':''} en cours</button>`:''}</div>`}
   if(state.sheet==='rep'){const r=act.find(x=>x.id===state.repSel);if(!r)return'<div class="card"><p class="note" style="font-size:15px">Ce signalement a été réglé ou a expiré.</p><div class="btnrow"><button class="btn" id="repClose">Fermer</button></div></div>';const t=RT[r.type]||RT.autre;
     return`<div class="card"><div class="rhead" style="align-items:center"><span class="rico" style="background:${rcol(r.type)}">${esc(t.l)}</span><b style="font-size:19px">${esc(t.n)}</b></div><div class="small">${esc(r.label||'')}<br>Signalé ${ago(r.at)}${r.by?' par '+esc(r.by):''}${r.conf?' · confirmé '+r.conf+' fois':''}${r.local?' · envoi en attente':''}</div>${r.note?`<p style="margin:0">${esc(r.note)}</p>`:''}<div class="btnrow"><button class="btn" id="repConfirm">Toujours là</button><button class="btn primary" id="repResolve">C'est réglé</button></div><div class="btnrow"><button class="btn" id="repClose">Fermer</button></div></div>`}
   return`<div class="card"><div class="lbl">Signalements en cours</div>${act.length?`<ul class="rlist">${act.sort((a,b)=>b.at-a.at).map(r=>`<li data-rid="${esc(r.id)}"><span class="rico" style="background:${rcol(r.type)}">${esc((RT[r.type]||RT.autre).l)}</span><span class="grow"><b>${esc((RT[r.type]||RT.autre).n)}</b><br><span class="small">${esc(r.label||'')} · ${ago(r.at)}</span></span></li>`).join('')}</ul>`:'<p class="note">Aucun signalement en cours.</p>'}<div class="btnrow"><button class="btn primary" id="repNewBtn">Signaler</button><button class="btn" id="repClose">Fermer</button></div></div>`}
@@ -587,6 +594,8 @@ function repApply(res){if(!res||!res.ok)return;if(res.same){REP.ver=res.ver;retu
   // FAQ, annonces et allées : la version du serveur, plus ce qui attend encore d'être envoyé.
   if(Array.isArray(res.faq)){const pf=REP.pend.filter(o=>o.action==='faq_set');FAQL=res.faq.filter(r=>!pf.some(p=>p.id===r.id)).concat(pf.filter(p=>!p.deleted).map(faqRow));store.set('faq',FAQL)}
   if(Array.isArray(res.ann)){const pa=REP.pend.filter(o=>o.action==='announce');ANNL=res.ann.filter(r=>!pa.some(p=>p.id===r.id)).concat(pa.filter(p=>!p.deleted).map(annRow));store.set('ann',ANNL);renderAnn()}
+  if(Array.isArray(res.quizzes)){const pq=REP.pend.filter(o=>o.action==='quiz_set');QUIZL=res.quizzes.filter(z=>!pq.some(p=>p.id===z.id)).concat(pq.filter(p=>!p.deleted).map(quizRow));store.set('quizzes',QUIZL);if(curView==='Profil')renderQuizCard()}
+  if(res.settings&&Object.keys(res.settings).length&&!REP.pend.some(o=>o.action==='settings_set')&&JSON.stringify(res.settings)!==JSON.stringify(GSET)){GSET=res.settings;store.set('gset',GSET);applyGset();store.set('quota',S);$('#setgrid').dataset.ok='';if(curView==='Profil')renderProfil();if(curView==='Prod')renderProd()}
   if(Array.isArray(res.aisles)){const o={};res.aisles.forEach(a=>o[a.id]={st:a.st,note:a.note,by:a.by});REP.pend.filter(p=>p.action==='aisle_set').forEach(p=>{if(p.st==='normal')delete o[p.aid];else o[p.aid]={st:p.st,note:p.note}});setAOV(o)}
   repSave();repChanged();
   if(state.sheet==='rep'||state.sheet==='repList')renderSheet();if(curView==='Profil')renderAdmin()}
@@ -613,7 +622,7 @@ function pEditHtml(){return`<div class="card"><div class="lbl">${PE.isNew?'Nouve
   <input class="inp" id="peName" maxlength="60" placeholder="Nom (ex. Dépalettiseur H)" value="${esc(PE.name||'')}"><input class="inp" id="peSub" maxlength="80" placeholder="Détail (ex. 2 palettes)" value="${esc(PE.sub||'')}">
   <div class="small">Position : <b>${esc(nearLabel(PE.x,PE.y))}</b></div>
   <div class="btnrow"><button class="btn" id="peMove">Déplacer</button>${PE.isNew?'':`<button class="btn" id="peDel" style="color:var(--bad)">${PE.delAsk?'Confirmer la suppression':'Supprimer'}</button>`}</div>
-  <div class="btnrow"><button class="btn primary" id="peSave">Enregistrer pour tous</button><button class="btn" id="peCancel">Annuler</button></div><p class="note">Visible par tout le monde à la prochaine actualisation (3 min max).</p></div>`}
+  <div class="btnrow"><button class="btn primary" id="peSave">Enregistrer pour tous</button><button class="btn" id="peCancel">Annuler</button></div></div>`}
 function wirePEdit(on){const keep=()=>{const t=$('#peType');if(!t)return;PE.type=t.value;PE.name=$('#peName').value.trim();PE.sub=$('#peSub').value.trim()};
   on('peMove',()=>{keep();state.pick='pmove';state.sheet=null;renderSheet();setHint('Touche le nouvel emplacement')});
   on('peSave',()=>{keep();if(!PE.name){PE.name=POI_TYPES[PE.type]}planSet(PE,false)});
@@ -633,7 +642,7 @@ function aisleEditOpen(id){if(!AISLES.get(id))return;const o=AOV[id]||{};AE={id,
 function aisleEditHtml(){const a=AISLES.get(AE.id)||{};return`<div class="card"><div class="lbl">Allée ${esc(AE.id)} · admin</div><div class="small">Sens habituel (serpent) : <b>${a.base?SENS_TXT[a.base]:'aucun'}</b></div>
   <div class="seg seg4">${Object.entries(AST).map(([k,l])=>`<button data-ast="${k}" aria-pressed="${AE.st===k}">${l}</button>`).join('')}</div>
   <input class="inp" id="aeNote" maxlength="100" placeholder="Raison (facultatif), ex. travaux, inventaire" value="${esc(AE.note)}">
-  <div class="btnrow"><button class="btn primary" id="aeSave">Enregistrer pour tous</button><button class="btn" id="aeCancel">Annuler</button></div><p class="note">Une allée fermée est évitée par l'itinéraire de tout le monde (sauf pour y aller). Visible à la prochaine actualisation (3 min max).</p></div>`}
+  <div class="btnrow"><button class="btn primary" id="aeSave">Enregistrer pour tous</button><button class="btn" id="aeCancel">Annuler</button></div></div>`}
 function wireAisle(on){const keep=()=>{const n=$('#aeNote');if(n&&AE)AE.note=n.value.trim()};
   document.querySelectorAll('[data-ast]').forEach(b=>b.onclick=()=>{keep();AE.st=b.dataset.ast;renderSheet()});
   on('aeSave',()=>{keep();aisleSet(AE)});on('aeCancel',()=>{AE=null;state.sheet=null;renderSheet();draw()})}
@@ -652,7 +661,7 @@ function routeAlert(){if(!W)return;const cells=tour?(tour.legs[tour.cur]||{}).ce
   flash('⚠ '+(RT[fresh[0].type]||RT.autre).n+' sur ton trajet'+(fresh.length>1?' (+'+(fresh.length-1)+')':''))}
 function alertHtml(){let h='';
   if(ALERT.list.length)h+=`<div class="ralert">⚠ <b>Sur ton trajet :</b> ${ALERT.list.map(r=>`${esc((RT[r.type]||RT.autre).n)} <span class="small">(${esc(r.label||'')}, ${ago(r.at)})</span>`).join(' · ')}</div>`;
-  if(ALERT.closed.length)h+=`<div class="ralert">⛔ Ce trajet passe par l'allée fermée ${ALERT.closed.map(a=>esc(a.id)).join(', ')} : c'est ta destination ou il n'y a pas d'autre chemin.</div>`;return h}
+  if(ALERT.closed.length)h+=`<div class="ralert">⛔ Allée fermée sur le trajet : ${ALERT.closed.map(a=>esc(a.id)).join(', ')}</div>`;return h}
 
 /* --- Indicateur de synchro : dernière actualisation et envois en attente --- */
 function syncPill(){const e=$('#syncPill');if(!e)return;const A=acct.who(),n=REP.pend.length+(A&&A.pending?1:0),on=navigator.onLine!==false;
@@ -668,40 +677,46 @@ function renderAnn(){const el=$('#annBar');const list=annActive().filter(a=>!ANN
   el.querySelectorAll('[data-annx]').forEach(b=>b.onclick=()=>{ANNREAD=ANNREAD.concat(b.dataset.annx).slice(-80);store.set('annlu',ANNREAD);renderAnn()})}
 setInterval(renderAnn,60000);
 
-/* --- Quiz des process : questions tirées des règles de l'appli, score visible par les administrateurs --- */
-function quizBank(){const bank=[
-  {q:'Dans quel sens se parcourt une allée verticale impaire (A-01, B-03…) ?',o:['Du haut vers le bas','Du bas vers le haut','Dans les deux sens'],why:'Allées verticales : impaire du haut vers le bas, paire du bas vers le haut (serpent).'},
-  {q:'Et une allée horizontale paire (F-02, G-04…) ?',o:['De la droite vers la gauche','De la gauche vers la droite','Dans les deux sens'],why:'Allées horizontales : impaire de gauche à droite, paire de droite à gauche.'},
-  {q:'Peut-on remonter une allée à contresens pour gagner du temps ?',o:['Non, jamais','Oui, si l\'allée est vide','Oui, avec un transpalette'],why:'Le sens en serpent est obligatoire : l\'itinéraire ne remonte jamais une allée à contresens.'},
-  {q:'Comment s\'écrit l\'emplacement zone B, allée 07, position 12 ?',o:['B-07-012','07-B-012','B-12-007'],why:'Format Zone-Allée-Position : B-07-012.'},
-  {q:'La prime demande…',o:['100 % de moyenne sur tous les jours travaillés du mois','100 % chaque jour sans exception','90 % de moyenne sur la semaine'],why:'C\'est la moyenne du mois qui compte : un jour faible peut être rattrapé.'},
-  {q:'Le pourcentage d\'une journée, c\'est…',o:['Heures équivalentes (colis ÷ quota) ÷ heures travaillées','Nombre de colis ÷ 1000','Nombre de missions ÷ 8'],why:'Chaque mission vaut colis ÷ quota du type en heures ; on divise par les heures travaillées.'},
-  {q:'Tu vois une flaque dans une allée. Que fais-tu dans l\'appli ?',o:['Je la signale avec le bouton orange ⚠','Rien, quelqu\'un d\'autre le fera','Je l\'écris dans l\'assistant'],why:'Le signalement prévient tout le monde et l\'itinéraire contourne la zone.'},
-  {q:'Un signalement est toujours là quand tu passes devant. Tu appuies sur…',o:['« Toujours là »','« C\'est réglé »','Tu en crées un nouveau'],why:'« Toujours là » prolonge le signalement ; « C\'est réglé » le retire pour tous.'},
-  {q:'Une tâche de nettoyage (hors quota) se déclare…',o:['Dans Prod › Annexe, avec l\'heure de fin','Comme une mission Hyper','Elle ne se déclare pas'],why:'Les tâches annexes comptent dans ta journée : début automatique, heure de fin à renseigner.'},
-  {q:'Tu arrives à un quai et cherches la filmeuse la plus proche :',o:['Je cherche le quai sur le Plan, l\'appli l\'indique','Je demande au cariste','Je prends toujours la filmeuse F1'],why:'Pour un quai, l\'appli donne l\'imprimante, la filmeuse et le dépalettiseur les plus proches.'},
-  {q:'Sans réseau, tu envoies un signalement. Il…',o:['Part tout seul dès que le réseau revient','Est perdu','Doit être refait plus tard'],why:'Les envois attendent hors ligne (voir l\'indicateur en bas du plan) et partent dès que possible.'},
-  {q:'Une allée est marquée « FERMÉE » en rouge sur le plan :',o:['Je passe par une autre allée','Je passe quand même','Je supprime le marquage'],why:'Un administrateur l\'a fermée : l\'itinéraire t\'emmène par ailleurs.'},
-  {q:'Tu t\'es trompé de nombre de colis en lançant une mission :',o:['J\'appuie sur « Annuler la mission » et je relance','Je laisse comme ça','Je ferme l\'appli'],why:'« Annuler la mission » retire la mission de la journée (deux appuis).'}];
-  // Questions calculées avec les quotas et le plan actuels
-  const fm=FM[Math.floor(Math.random()*FM.length)],r=S.set.rate[fm[0]],n=Math.max(10,Math.round(r*(1+Math.floor(Math.random()*4))/2/10)*10),ok=n/r*60;
-  const d1=fd(ok*1.5),d2=fd(ok*.6);if(d1!==fd(ok)&&d2!==fd(ok)&&d1!==d2)bank.push({q:`Temps prévu pour ${n} colis en ${fm[1]} (${r} colis/h) ?`,o:[fd(ok),d1,d2],why:`${n} ÷ ${r} = ${f2(n/r)} h, soit ${fd(ok)}.`});
-  const as=[...AISLES.values()].filter(a=>a.dir&&a.st!=='fermee');if(as.length){const a=as[Math.floor(Math.random()*as.length)];bank.push({q:`Dans quel sens se parcourt l'allée ${a.id} ?`,o:[SENS_TXT[a.dir].replace(/^./,c=>c.toUpperCase()),SENS_TXT[{1:2,2:1,3:4,4:3}[a.dir]].replace(/^./,c=>c.toUpperCase()),'Dans les deux sens'],why:sensTxt(a).replace(/<[^>]+>/g,'')})}
-  return bank}
-const QN=8;
-function quizStart(){const qs=GP.quizPick(quizBank(),QN);let i=0,score=0,answered=false;
-  const step=()=>{if(i>=qs.length)return end();const q=qs[i];answered=false;
-    openModal(`<h2 class="mtitle">Quiz · ${i+1}/${qs.length}</h2><div class="qprog"><i style="width:${i/qs.length*100}%"></i></div><p style="font-size:18px;font-weight:700;margin:4px 0">${esc(q.q)}</p><div class="qopts">${q.o.map((o,j)=>`<button data-qo="${j}">${esc(o)}</button>`).join('')}</div><p class="note" id="qWhy"></p><button class="btn primary" id="qNext" hidden>${i+1<qs.length?'Question suivante':'Voir mon score'}</button>`);
-    document.querySelectorAll('[data-qo]').forEach(b=>b.onclick=()=>{if(answered)return;answered=true;const j=+b.dataset.qo;if(j===q.ok)score++;
-      document.querySelectorAll('[data-qo]').forEach(x=>{const k=+x.dataset.qo;if(k===q.ok)x.classList.add('ok');else if(k===j)x.classList.add('ko')});
-      $('#qWhy').innerHTML=(j===q.ok?'<b style="color:var(--good)">Bonne réponse.</b> ':'<b style="color:var(--bad)">Pas tout à fait.</b> ')+esc(q.why);$('#qNext').hidden=false;$('#qNext').focus()});
+/* --- Quiz créés par les administrateurs : liste pour tous, scores enregistrés avec le compte --- */
+let QUIZL=store.get('quizzes',[]);
+const quizRow=op=>({id:op.id,title:op.title,qs:op.qs,at:Date.now()});
+const myQ=id=>(QZ.byId||{})[id]||null;
+const qzTxt=r=>r?r.s+'/'+r.n:'—';
+function quizRun(id){const Z=QUIZL.find(z=>z.id===id);if(!Z)return;
+  // Bonne réponse placée en premier puis mélange (questions et réponses)
+  const qs=GP.quizPick(Z.qs.map(x=>({q:x.q,o:[x.o[x.ok]].concat(x.o.filter((_,j)=>j!==x.ok))})),Z.qs.length);let i=0,score=0,done=false;
+  const step=()=>{if(i>=qs.length)return end();const q=qs[i];done=false;
+    openModal(`<h2 class="mtitle">${esc(Z.title)}</h2><div class="qprog"><i style="width:${i/qs.length*100}%"></i></div><p class="small" style="margin:0">${i+1}/${qs.length}</p><p style="font-size:18px;font-weight:700;margin:0">${esc(q.q)}</p><div class="qopts">${q.o.map((o,j)=>`<button data-qo="${j}">${esc(o)}</button>`).join('')}</div><button class="btn primary" id="qNext" hidden>${i+1<qs.length?'Suivante':'Terminer'}</button>`);
+    document.querySelectorAll('[data-qo]').forEach(b=>b.onclick=()=>{if(done)return;done=true;const j=+b.dataset.qo;if(j===q.ok)score++;
+      document.querySelectorAll('[data-qo]').forEach(x=>{const k=+x.dataset.qo;if(k===q.ok)x.classList.add('ok');else if(k===j)x.classList.add('ko')});$('#qNext').hidden=false;$('#qNext').focus()});
     $('#qNext').onclick=()=>{i++;step()}};
-  const end=()=>{const res={s:score,n:qs.length,at:Date.now()};QZ.last=res;QZ.n=(QZ.n||0)+1;if(!QZ.best||score/qs.length>=QZ.best.s/QZ.best.n)QZ.best=res;store.set('quiz',QZ);if(window.acct)acct.dirty();
-    const p=score/qs.length;openModal(`<h2 class="mtitle">Résultat</h2><div class="big" style="text-align:center;font-size:56px">${score}/${qs.length}</div><p style="text-align:center;margin:0">${p===1?'Parfait, tu connais les process !':p>=.75?'Très bien, encore un petit effort.':p>=.5?'Pas mal. Refais-le pour progresser.':'Relis « Comment ça marche » puis réessaie.'}</p><div class="btnrow"><button class="btn primary" id="qAgain">Refaire un quiz</button><button class="btn" id="qHelp">Comment ça marche</button></div><p class="note">Ton meilleur score est enregistré avec ton compte.</p>`);
-    $('#qAgain').onclick=quizStart;$('#qHelp').onclick=()=>openHelp('Prod');if(curView==='Profil')renderQuizCard()};
+  const end=()=>{const res={s:score,n:qs.length,at:Date.now()},cur=myQ(id)||{n:0};QZ.byId=QZ.byId||{};
+    QZ.byId[id]={last:res,best:!cur.best||score/qs.length>=cur.best.s/cur.best.n?res:cur.best,n:(cur.n||0)+1};QZ.at=Date.now();store.set('quiz2',QZ);if(window.acct)acct.dirty();
+    openModal(`<h2 class="mtitle">${esc(Z.title)}</h2><div class="big" style="text-align:center;font-size:56px">${score}/${qs.length}</div><div class="btnrow"><button class="btn primary" id="qAgain">Recommencer</button><button class="btn" id="qEnd">Fermer</button></div>`);
+    $('#qAgain').onclick=()=>quizRun(id);$('#qEnd').onclick=()=>closeModal();if(curView==='Profil')renderQuizCard()};
   step()}
-const qzTxt=r=>r?r.s+'/'+r.n+' ('+new Date(r.at).toLocaleDateString('fr-FR',{day:'numeric',month:'short'})+')':'—';
-function renderQuizCard(){const el=$('#quizCard');el.innerHTML=`<div class="lbl">Quiz des process</div><p class="note">${QN} questions sur le sens de circulation, les emplacements, les quotas, la prime et les signalements.${QZ.last?` Dernier score : <b>${qzTxt(QZ.last)}</b> · meilleur : <b>${qzTxt(QZ.best)}</b>.`:''}</p><button class="btn primary" id="quizGo">${QZ.last?'Refaire le quiz':'Faire le quiz'}</button>`;$('#quizGo').onclick=quizStart}
+function renderQuizCard(){const el=$('#quizCard');el.hidden=!QUIZL.length;if(!QUIZL.length){el.innerHTML='';return}
+  el.innerHTML=`<div class="lbl">Quiz</div><ul class="list">${QUIZL.map(z=>{const m=myQ(z.id);return`<li><span class="grow"><b>${esc(z.title)}</b><br><span class="small">${z.qs.length} question${z.qs.length>1?'s':''}${m?' · meilleur '+qzTxt(m.best):''}</span></span><button class="btn${m?'':' primary'}" data-qz="${esc(z.id)}" style="padding:8px 12px">${m?'Refaire':'Commencer'}</button></li>`}).join('')}</ul>`;
+  el.querySelectorAll('[data-qz]').forEach(b=>b.onclick=()=>quizRun(b.dataset.qz))}
+/* Éditeur de quiz (admin) */
+let QE=null;
+function quizEdit(id){const z=id&&QUIZL.find(x=>x.id===id);QE=z?{id:z.id,title:z.title,qs:z.qs.map(x=>({q:x.q,o:x.o.slice(),ok:x.ok}))}:{id:null,title:'',qs:[{q:'',o:['',''],ok:0}]};quizEditRender()}
+function quizEditKeep(){if(!QE||!$('#qeT'))return;QE.title=$('#qeT').value;document.querySelectorAll('[data-qeq]').forEach(e=>QE.qs[+e.dataset.qeq].q=e.value);
+  document.querySelectorAll('[data-qeo]').forEach(e=>{const[i,j]=e.dataset.qeo.split('-').map(Number);QE.qs[i].o[j]=e.value});
+  document.querySelectorAll('[data-qek]:checked').forEach(e=>{const[i,j]=e.dataset.qek.split('-').map(Number);QE.qs[i].ok=j})}
+function quizEditRender(msg){openModal(`<h2 class="mtitle">${QE.id?'Modifier le quiz':'Nouveau quiz'}</h2><input class="inp" id="qeT" maxlength="80" placeholder="Titre" value="${esc(QE.title)}">
+  ${QE.qs.map((x,i)=>`<div class="sub"><div class="hrow"><b>Question ${i+1}</b>${QE.qs.length>1?`<button class="linkbtn" style="color:var(--bad)" data-qedel="${i}">Retirer</button>`:''}</div><input class="inp" data-qeq="${i}" maxlength="200" placeholder="Question" value="${esc(x.q)}">
+    ${x.o.map((o,j)=>`<div class="srow" style="margin-top:6px"><input type="radio" name="qk${i}" data-qek="${i}-${j}" ${x.ok===j?'checked':''} aria-label="Bonne réponse" style="width:22px;height:22px;flex:none"><input class="inp" data-qeo="${i}-${j}" maxlength="120" placeholder="Réponse ${j+1}" value="${esc(o)}"></div>`).join('')}
+    ${x.o.length<4?`<button class="linkbtn" data-qeadd="${i}">+ Réponse</button>`:''}</div>`).join('')}
+  <button class="btn" id="qeAddQ">+ Question</button>${msg?`<p class="note" style="color:var(--bad)">${esc(msg)}</p>`:''}
+  <div class="btnrow"><button class="btn primary" id="qeSave">Enregistrer</button>${QE.id?`<button class="btn" id="qeDel" style="color:var(--bad)">${QE.delAsk?'Confirmer':'Supprimer'}</button>`:''}</div>`);
+  document.querySelectorAll('[data-qedel]').forEach(b=>b.onclick=()=>{quizEditKeep();QE.qs.splice(+b.dataset.qedel,1);quizEditRender()});
+  document.querySelectorAll('[data-qeadd]').forEach(b=>b.onclick=()=>{quizEditKeep();QE.qs[+b.dataset.qeadd].o.push('');quizEditRender()});
+  $('#qeAddQ').onclick=()=>{quizEditKeep();QE.qs.push({q:'',o:['',''],ok:0});quizEditRender()};
+  $('#qeSave').onclick=()=>{quizEditKeep();const qs=QE.qs.map(x=>{const o=x.o.map(s=>s.trim()),good=o[x.ok];const f=o.filter(Boolean);return{q:x.q.trim(),o:f,ok:f.indexOf(good)}}).filter(x=>x.q||x.o.length);
+    if(!QE.title.trim())return quizEditRender('Indique un titre.');if(!qs.length||qs.some(x=>!x.q||x.o.length<2||x.ok<0))return quizEditRender('Chaque question doit avoir un texte, au moins 2 réponses et une bonne réponse cochée.');
+    const op={action:'quiz_set',id:QE.id||('z'+Date.now().toString(36)),title:QE.title.trim(),qs};QUIZL=QUIZL.filter(z=>z.id!==op.id).concat(quizRow(op));store.set('quizzes',QUIZL);QE=null;closeModal(true);admPush(op,'Quiz enregistré.');renderQuizCard()};
+  const d=$('#qeDel');if(d)d.onclick=()=>{if(!QE.delAsk){quizEditKeep();QE.delAsk=true;quizEditRender();return}const id=QE.id,z=QUIZL.find(x=>x.id===id);QUIZL=QUIZL.filter(x=>x.id!==id);store.set('quizzes',QUIZL);QE=null;closeModal(true);admPush({action:'quiz_set',id,title:z?z.title:'',qs:z?z.qs:[],deleted:1},'Quiz supprimé.');renderQuizCard()}}
 
 /* --- Quai : imprimante, filmeuse et dépalettiseur les plus proches (à pied, hors matériel signalé HS) --- */
 let NEAR_LAST=[];
@@ -741,31 +756,33 @@ function renderAdmin(){const el=$('#adminCard');if(!el)return;if(!isAdmin()){el.
   const rows=(ADM.list||[]).map((a,i)=>{const q=a.quota||{},c=calcQ(q,k),p=c.h/dhQ(q,k),m=monthQ(q,k),open=ADM.open===a.name,qz=a.quiz||{};
     let det='';if(open){const days=[];for(let j=0;j<6;j++){const d=new Date(mon);d.setDate(d.getDate()+j);const dk=iso(d),cc=calcQ(q,dk);days.push(`<tr><td>${DJ[j]} ${d.getDate()}</td><td>${cc.e.length?Math.round(cc.h/dhQ(q,dk)*100)+' % · '+f0(cc.c)+' colis':'—'}</td></tr>`)}
       det=`<table class="tbl">${days.join('')}</table><div class="lbl">Missions du jour</div><div class="mchips">${c.e.length?c.e.map(x=>`<span class="mchip" style="padding-right:10px">${mLabelQ(q,x)}</span>`).join(''):'<span class="small">Aucune mission aujourd\'hui.</span>'}</div>
-      <div class="small">Quiz : dernier ${qzTxt(qz.last)} · meilleur ${qzTxt(qz.best)}${qz.n?' · '+qz.n+' essai'+(qz.n>1?'s':''):''}</div>
+      ${QUIZL.length?`<div class="small">${QUIZL.map(z=>{const r=(qz.byId||{})[z.id];return esc(z.title)+' : '+(r?qzTxt(r.best):'—')}).join(' · ')}</div>`:''}
       ${a.name===me?'':`<button class="btn" data-role="${i}" style="${a.admin?'color:var(--bad)':''}">${ADM.roleAsk===a.name?'Confirmer':a.admin?'Retirer les droits administrateur':'Nommer administrateur'}</button>`}`}
-    return`<li><div class="top" data-acc="${i}"><span class="grow"><b>${esc(a.name)}</b>${a.admin?' <span class="chip dyn">Admin</span>':''}<br><span class="small">Aujourd'hui ${c.e.length?Math.round(p*100)+' % · '+f0(c.c)+' colis':'—'} · mois ${m.n?Math.round(m.avg*100)+' %':'—'}${qz.best?' · quiz '+qz.best.s+'/'+qz.best.n:''}${a.updated?' · synchro '+ago(a.updated):''}</span></span><span class="small">${open?'−':'+'}</span></div>${det}</li>`}).join('');
+    return`<li><div class="top" data-acc="${i}"><span class="grow"><b>${esc(a.name)}</b>${a.admin?' <span class="chip dyn">Admin</span>':''}<br><span class="small">Aujourd'hui ${c.e.length?Math.round(p*100)+' % · '+f0(c.c)+' colis':'—'} · mois ${m.n?Math.round(m.avg*100)+' %':'—'}${a.updated?' · synchro '+ago(a.updated):''}</span></span><span class="small">${open?'−':'+'}</span></div>${det}</li>`}).join('');
   const st=ADM.stats,mx=a=>Math.max(1,...a.map(x=>x.n)),bars=(arr,lab)=>arr.length?arr.map(x=>`<div class="hbar"><span title="${esc(lab(x))}">${esc(lab(x))}</span><i style="width:${Math.max(6,x.n/mx(arr)*100)}%"></i><b>${x.n}</b></div>`).join(''):'<p class="note">Aucun.</p>';
   const typesOf=x=>Object.entries(x.types||{}).sort((a,b)=>b[1]-a[1]).map(([t,n])=>(RT[t]||RT.autre).n+(n>1?' ×'+n:'')).join(', ');
   const stats=st?`<div class="kpis"><div class="kpi"><b>${st.total}</b><span>en ${st.days} j</span></div><div class="kpi"><b>${st.active}</b><span>en cours</span></div><div class="kpi"><b>${st.avgResMin?fd(st.avgResMin):'—'}</b><span>pour régler</span></div></div>
     <div class="lbl">Par type</div>${bars(st.types,x=>(RT[x.k]||RT.autre).n)}<div class="lbl">Lieux les plus signalés</div>${bars(st.places,x=>x.k+(typesOf(x)?' — '+typesOf(x):''))}<div class="lbl">Plus actifs</div>${bars(st.users,x=>x.k)}`:'';
   const anns=annActive(),aov=Object.entries(AOV);
   el.innerHTML=`<div class="lbl">Administration</div>
-  <details class="sub" data-sec="acc"${op('acc')}><summary>Comptes collaborateurs${ADM.list?' ('+ADM.list.length+')':''}</summary><p class="note">45 derniers jours et score du quiz. Ouvre un compte pour le nommer administrateur.</p>${ADM.list?`<ul class="acc">${rows||'<li class="small">Aucun compte.</li>'}</ul>`:''}${ADM.err?`<p class="note" style="color:var(--bad)">${esc(ADM.err)}</p>`:''}<button class="btn" id="admLoad"${ADM.loading?' disabled':''}>${ADM.loading?'Chargement…':ADM.list?'Actualiser':'Voir les comptes'}</button></details>
+  <details class="sub" data-sec="acc"${op('acc')}><summary>Comptes collaborateurs${ADM.list?' ('+ADM.list.length+')':''}</summary>${ADM.list?`<ul class="acc">${rows||'<li class="small">Aucun compte.</li>'}</ul>`:''}${ADM.err?`<p class="note" style="color:var(--bad)">${esc(ADM.err)}</p>`:''}<button class="btn" id="admLoad"${ADM.loading?' disabled':''}>${ADM.loading?'Chargement…':ADM.list?'Actualiser':'Voir les comptes'}</button></details>
+  <details class="sub" data-sec="quiz"${op('quiz')}><summary>Quiz (${QUIZL.length})</summary>${QUIZL.length?`<ul class="list">${QUIZL.map(z=>{const done=(ADM.list||[]).map(a=>[a.name,((a.quiz||{}).byId||{})[z.id]]).filter(x=>x[1]);return`<li><span class="grow"><b>${esc(z.title)}</b><br><span class="small">${z.qs.length} q.${ADM.list?' · '+done.length+' fait'+(done.length>1?'s':''):''}${done.length?' — '+done.map(x=>esc(x[0])+' '+qzTxt(x[1].best)).join(', '):''}</span></span><button class="linkbtn" data-qzed="${esc(z.id)}">Modifier</button></li>`}).join('')}</ul>`:''}<button class="btn primary" id="qzNew">Créer un quiz</button></details>
   <details class="sub" data-sec="top"${op('top')}><summary>Top signalements (30 jours)</summary>${stats}${ADM.sErr?`<p class="note" style="color:var(--bad)">${esc(ADM.sErr)}</p>`:''}<button class="btn" id="admStats"${ADM.sLoading?' disabled':''}>${ADM.sLoading?'Chargement…':st?'Actualiser':'Voir le top'}</button></details>
-  <details class="sub" data-sec="ann"${op('ann')}><summary>Annonces${anns.length?' ('+anns.length+')':''}</summary><p class="note">Bandeau affiché en haut de l'appli pour tout le monde.</p>
+  <details class="sub" data-sec="ann"${op('ann')}><summary>Annonces${anns.length?' ('+anns.length+')':''}</summary>
     <textarea class="inp" id="annT" data-d="annT" maxlength="300" placeholder="Ex. Quai 14 fermé aujourd'hui" style="min-height:70px;font-family:inherit">${esc(ADM.d.annT||'')}</textarea>
     <div class="btnrow"><select class="inp" data-d="annL" style="flex:1"><option value="info">Information</option><option value="alerte"${ADM.d.annL==='alerte'?' selected':''}>Alerte (rouge)</option></select><select class="inp" data-d="annD" style="flex:1">${ADM_D.slice(1).map(([v,l])=>`<option value="${v}"${String(ADM.d.annD==null?'86400000':ADM.d.annD)===v?' selected':''}>${l}</option>`).join('')}</select></div>
     <button class="btn primary" id="annGo">Publier pour tous</button>
     ${anns.length?`<ul class="list" style="margin-top:8px">${anns.map(a=>`<li><span class="grow">${a.level==='alerte'?'⚠ ':''}${esc(a.text)}<br><span class="small">${a.exp?'jusqu\'au '+new Date(a.exp).toLocaleString('fr-FR',{weekday:'short',hour:'2-digit',minute:'2-digit'}):'sans fin'}${a.by?' · '+esc(a.by):''}</span></span><button class="linkbtn" style="color:var(--bad)" data-annrm="${esc(a.id)}">Retirer</button></li>`).join('')}</ul>`:''}</details>
-  <details class="sub" data-sec="faq"${op('faq')}><summary>Réponses de l'assistant (${FAQL.length})</summary><p class="note">L'assistant répond avec ces réponses en priorité, pour tout le monde. Elles sont aussi modifiables dans l'onglet « FAQ » du Google Sheet.</p>
+  <details class="sub" data-sec="faq"${op('faq')}><summary>Réponses de l'assistant (${FAQL.length})</summary>
     ${FAQL.length?`<ul class="list">${FAQL.map(f=>`<li><span class="grow"><b>${esc(f.q||f.keys)}</b><br><span class="small">${esc(String(f.a).slice(0,90))}${String(f.a).length>90?'…':''}</span></span><button class="linkbtn" data-fed="${esc(f.id)}">Modifier</button><button class="linkbtn" style="color:var(--bad)" data-fdel="${esc(f.id)}">Suppr.</button></li>`).join('')}</ul>`:''}
     <div class="lbl" style="margin-top:6px">${ADM.fEdit?'Modifier la réponse':'Nouvelle réponse'}</div><input class="inp" data-d="fq" maxlength="160" placeholder="Question, ex. Où ranger les palettes vides ?" value="${esc(ADM.d.fq||'')}"><input class="inp" data-d="fk" maxlength="200" placeholder="Mots-clés séparés par des virgules, ex. palette vide, palettes vides" value="${esc(ADM.d.fk||'')}"><textarea class="inp" data-d="fa" maxlength="1500" placeholder="Réponse" style="min-height:80px;font-family:inherit">${esc(ADM.d.fa||'')}</textarea>
     ${ADM.fErr?`<p class="note" style="color:var(--bad)">${esc(ADM.fErr)}</p>`:''}<div class="btnrow"><button class="btn primary" id="faqGo">Enregistrer</button>${ADM.fEdit?'<button class="btn" id="faqNo">Annuler</button>':''}</div></details>
-  <details class="sub" data-sec="aisle"${op('aisle')}><summary>Allées fermées / sens modifiés${aov.length?' ('+aov.length+')':''}</summary><p class="note">Pour fermer une allée ou changer son sens : sur le Plan, touche un emplacement de l'allée puis « Fermer l'allée / changer le sens ».</p>
-    ${aov.length?`<ul class="list">${aov.map(([id,o])=>`<li><span class="grow"><b>${esc(id)}</b> · ${esc(AST[o.st]||o.st)}${o.note?'<br><span class="small">'+esc(o.note)+'</span>':''}</span><button class="linkbtn" data-aed="${esc(id)}">Modifier</button><button class="linkbtn" data-arst="${esc(id)}">Rétablir</button></li>`).join('')}</ul>`:'<p class="note">Toutes les allées sont en sens normal.</p>'}</details>`;
-  el.querySelectorAll('details[data-sec]').forEach(d=>d.addEventListener('toggle',()=>{ADM.sec[d.dataset.sec]=d.open;if(d.open&&d.dataset.sec==='acc'&&!ADM.list&&!ADM.loading)admLoad();if(d.open&&d.dataset.sec==='top'&&!ADM.stats&&!ADM.sLoading)admStats()}));
+  <details class="sub" data-sec="aisle"${op('aisle')}><summary>Allées fermées / sens modifiés${aov.length?' ('+aov.length+')':''}</summary>
+    ${aov.length?`<ul class="list">${aov.map(([id,o])=>`<li><span class="grow"><b>${esc(id)}</b> · ${esc(AST[o.st]||o.st)}${o.note?'<br><span class="small">'+esc(o.note)+'</span>':''}</span><button class="linkbtn" data-aed="${esc(id)}">Modifier</button><button class="linkbtn" data-arst="${esc(id)}">Rétablir</button></li>`).join('')}</ul>`:'<p class="note">Aucune. Touche une allée sur le plan pour la modifier.</p>'}</details>`;
+  el.querySelectorAll('details[data-sec]').forEach(d=>d.addEventListener('toggle',()=>{ADM.sec[d.dataset.sec]=d.open;if(d.open&&(d.dataset.sec==='acc'||d.dataset.sec==='quiz')&&!ADM.list&&!ADM.loading)admLoad();if(d.open&&d.dataset.sec==='top'&&!ADM.stats&&!ADM.sLoading)admStats()}));
   el.querySelectorAll('[data-d]').forEach(x=>{const f=()=>{ADM.d[x.dataset.d]=x.value};x.addEventListener('input',f);x.addEventListener('change',f)});
   const on=(id,f)=>{const b=el.querySelector('#'+id);if(b)b.onclick=f};
+  on('qzNew',()=>quizEdit(null));el.querySelectorAll('[data-qzed]').forEach(b=>b.onclick=()=>quizEdit(b.dataset.qzed));
   on('admLoad',admLoad);on('admStats',admStats);on('annGo',annPublish);on('faqGo',faqSave);on('faqNo',()=>{ADM.fEdit=null;ADM.d.fq=ADM.d.fa=ADM.d.fk='';ADM.fErr='';renderAdmin()});
   el.querySelectorAll('[data-acc]').forEach(t=>t.onclick=()=>{const a=ADM.list[+t.dataset.acc];ADM.open=ADM.open===a.name?null:a.name;ADM.roleAsk=null;renderAdmin()});
   el.querySelectorAll('[data-role]').forEach(b=>b.onclick=()=>{const a=ADM.list[+b.dataset.role];if(ADM.roleAsk!==a.name){ADM.roleAsk=a.name;renderAdmin();return}ADM.roleAsk=null;admRole(a)});
@@ -784,9 +801,9 @@ applyTheme(store.get('theme','light')==='dark'?'dark':'light');
 let BIP=null;
 const isStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const isIOS=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-function renderInstall(){const inst=isStandalone();$('#installBtn').hidden=inst;$('#gateInstall').hidden=inst;$('#instTxt').textContent=inst?'Appli installée sur ce téléphone ✓':'Icône sur l\'écran d\'accueil, plein écran, marche sans réseau'}
+function renderInstall(){const inst=isStandalone();$('#installBtn').hidden=inst;$('#gateInstall').hidden=inst;$('#instTxt').textContent=inst?'Installée ✓':''}
 async function installApp(){if(BIP){const e=BIP;BIP=null;try{e.prompt();await e.userChoice}catch(x){}renderInstall();return}
-  const ios=isIOS();openModal(`<h2 class="mtitle">Télécharger l'appli</h2><p class="note">L'appli s'installe directement depuis cette page, sans passer par un store. Elle s'ouvre ensuite comme une vraie appli, en plein écran, et marche sans réseau.</p>${ios?`<ol style="margin:0;padding-left:22px;font-size:16px;line-height:1.6"><li>Ouvre cette page dans <b>Safari</b>.</li><li>Appuie sur le bouton <b>Partager</b> (carré avec une flèche vers le haut).</li><li>Choisis <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li></ol>`:`<ol style="margin:0;padding-left:22px;font-size:16px;line-height:1.6"><li>Ouvre cette page dans <b>Chrome</b>.</li><li>Appuie sur le menu <b>⋮</b> en haut à droite.</li><li>Choisis <b>Installer l'application</b> (ou « Ajouter à l'écran d'accueil »).</li></ol>`}<p class="note">L'icône « Prépa » apparaît sur l'écran d'accueil. Les mises à jour se font toutes seules.</p>`)}
+  const ios=isIOS();openModal(`<h2 class="mtitle">Télécharger l'appli</h2>${ios?`<ol style="margin:0;padding-left:22px;font-size:16px;line-height:1.6"><li>Ouvre cette page dans <b>Safari</b>.</li><li>Appuie sur le bouton <b>Partager</b> (carré avec une flèche vers le haut).</li><li>Choisis <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li></ol>`:`<ol style="margin:0;padding-left:22px;font-size:16px;line-height:1.6"><li>Ouvre cette page dans <b>Chrome</b>.</li><li>Appuie sur le menu <b>⋮</b> en haut à droite.</li><li>Choisis <b>Installer l'application</b> (ou « Ajouter à l'écran d'accueil »).</li></ol>`}`)}
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();BIP=e;renderInstall()});
 addEventListener('appinstalled',()=>{BIP=null;renderInstall();flash('Appli installée sur l\'écran d\'accueil.')});
 $('#installBtn').onclick=installApp;$('#gateInstall').onclick=installApp;renderInstall();
@@ -796,12 +813,12 @@ const HELP=[
   ['Prod','Prod : missions et quotas','<p>Choisis le type de mission et le nombre de colis : l\'appli calcule le temps prévu (colis ÷ quota du type) et lance un chrono qui sonne à la fin.</p><ul><li>Quotas actuels : '+'{Q}'+'.</li><li><b>Tâches annexes</b> (réception, inventaire, nettoyage…) : choisis la tâche dans la liste, l\'heure de début est prise automatiquement ; à la fin, renseigne l\'heure de fin. Le temps passé compte dans ta journée.</li></ul>'],
   ['Plan','Plan : trouver et y aller','<ul><li>Tape un emplacement (« b07012 »), une allée, un quai, une imprimante, une filmeuse ou un dépalettiseur : l\'itinéraire s\'affiche avec le temps à pied.</li><li><b>Où suis-je ?</b> : tape l\'emplacement devant toi (le plus fiable), ou utilise le GPS.</li><li><b>Sens de circulation en serpent</b> : allée impaire dans un sens, allée paire dans l\'autre. Des flèches s\'affichent en zoomant ; l\'itinéraire ne remonte jamais une allée à contresens.</li><li><b>Quai</b> : l\'appli indique aussi l\'imprimante, la filmeuse et le dépalettiseur les plus proches.</li></ul>'],
   ['Signalements','Signalements (comme Waze)','<ul><li>Bouton orange ⚠ sur le plan : filmeuse HS, flaque, allée bloquée, casse…</li><li>Tout le monde les voit : l\'appli s\'actualise toute seule toutes les 3 minutes, sans écran de chargement.</li><li>« Toujours là » prolonge un signalement, « C\'est réglé » le retire pour tous. Sinon il expire seul (2 h pour une allée bloquée, 24 h pour une filmeuse HS…).</li><li>L\'itinéraire contourne les allées bloquées et les obstacles, et « la plus proche » ignore le matériel HS.</li><li>Sans réseau, les envois attendent et partent dès que possible. L\'indicateur en bas à gauche du plan montre la dernière actualisation et les envois en attente (touche-le pour actualiser).</li><li>Un danger signalé sur ton trajet (flaque, obstacle, allée bloquée…) fait <b>vibrer le téléphone</b> et s\'affiche sous l\'itinéraire.</li><li>Une allée <b>fermée</b> par un administrateur est hachurée en rouge et évitée.</li></ul>'],
-  ['Aide','Aide : l\'assistant','<p>Pose une question : emplacement, sens d\'une allée, quota, temps pour X colis, ton avancement, la prime, les signalements… Il fonctionne sans réseau et répond uniquement avec les infos de l\'appli. Les réponses écrites par l\'équipe encadrante passent en priorité. Pour un autre process d\'entrepôt, demande à ton chef d\'équipe.</p><p><b>Quiz</b> : dans Profil (ou « Faire le quiz » dans l\'assistant), 8 questions pour vérifier que tu connais les process.</p>'],
+  ['Aide','Aide : l\'assistant','<p>Pose une question : emplacement, sens d\'une allée, quota, temps pour X colis, ton avancement, la prime, les signalements… Il fonctionne sans réseau et répond uniquement avec les infos de l\'appli. Les réponses écrites par l\'équipe encadrante passent en priorité.</p><p><b>Quiz</b> : dans Profil, les quiz créés par l\'équipe.</p>'],
   ['Profil','Profil : journée, prime, réglages','<ul><li>Pourcentage du jour = heures équivalentes (colis ÷ quota) ÷ heures travaillées.</li><li>La <b>prime</b> demande 100 % de moyenne sur tous les jours travaillés du mois.</li><li>Colle ton planning pour remplir les heures de la semaine.</li><li><b>Paramètres</b> : mode nuit, et « Télécharger » pour installer l\'appli sur ton téléphone.</li><li>Annonces de l\'équipe : bandeau en haut de l\'appli, à masquer avec ✕.</li></ul>'],
   ['Compte','Compte et badge','<ul><li>Connecte-toi en <b>scannant ton badge</b> (ou nom + mot de passe). Un badge inconnu crée ton compte : il suffit d\'indiquer ton nom.</li><li>Déjà un compte ? Profil › « Associer mon badge ».</li><li>Tes missions et repères sont sauvegardés et retrouvés sur n\'importe quel téléphone.</li></ul>'],
   ['Admin','Administrateurs','<ul><li>Profil › Administration : voir les comptes des collaborateurs (jour, semaine, mois).</li><li>Plan : toucher un repère pour le déplacer, le renommer ou le supprimer ; toucher un endroit pour ajouter un repère commun. Visible par tous.</li><li>Signalements avec durée au choix, jusqu\'à permanent ; top des signalements sur 30 jours.</li><li>Annonces en bandeau pour tous, réponses de l\'assistant (FAQ), allées fermées ou sens inversé (touche une allée sur le plan).</li><li>Les droits administrateur se donnent depuis la liste des comptes (ou colonne « admin » du Sheet) : le nom du compte ne suffit plus.</li></ul>']];
 function openHelp(sec){const q=FM.map(([k,n])=>n+' '+S.set.rate[k]+' colis/h').join(', ');
-  openModal(`<h2 class="mtitle">Comment ça marche</h2><p class="note">L'appli t'aide à préparer : missions chronométrées, plan avec itinéraire, signalements partagés et assistant.</p>${HELP.filter(h=>h[0]!=='Admin'||isAdmin()).map(([k,t,b])=>`<details${k===sec?' open':''}><summary>${esc(t)}</summary>${b.replace('{Q}',esc(q))}</details>`).join('')}`)}
+  openModal(`<h2 class="mtitle">Comment ça marche</h2>${HELP.filter(h=>h[0]!=='Admin'||isAdmin()).map(([k,t,b])=>`<details${k===sec?' open':''}><summary>${esc(t)}</summary>${b.replace('{Q}',esc(q))}</details>`).join('')}`)}
 document.querySelectorAll('[data-help]').forEach(b=>b.onclick=()=>openHelp(b.dataset.help));
 
 /* --- Tâches annexes : heure de début automatique, heure de fin à renseigner --- */

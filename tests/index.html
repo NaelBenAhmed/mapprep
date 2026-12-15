@@ -53,7 +53,7 @@
     const qs = GP.quizPick(bank, 8); eq(qs.length, 8); ok(qs.every(q => q.o[q.ok] === 'bonne' + q.q.slice(1)), 'mauvais index'); ok(new Set(qs.map(q => q.q)).size === 8, 'doublons'); });
   await t('Serveur (Code.gs) : le code se lit sans erreur de syntaxe', async () => {
     const src = await (await fetch('../serveur/Code.gs', { cache: 'no-store' })).text(); new Function(src);
-    ['admin_set_role', 'admin_report_stats', 'faq_set', 'announce', 'aisle_set', 'isAdminRow'].forEach(k => ok(src.includes(k), k + ' manquant')); });
+    ['admin_set_role', 'admin_report_stats', 'faq_set', 'announce', 'aisle_set', 'isAdminRow', 'quiz_set', 'settings_set'].forEach(k => ok(src.includes(k), k + ' manquant')); });
 
   const ko = res.filter(r => !r[1]);
   out.innerHTML = res.map(r => `<li class="${r[1] ? 'ok' : 'ko'}">${r[1] ? '✓' : '✗'} ${r[0]}${r[2] ? ' — ' + r[2].replace(/</g, '&lt;') : ''}</li>`).join('');

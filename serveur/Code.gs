@@ -1,5 +1,6 @@
 // Stockage MapPrep dans ce Google Sheet : onglets « Comptes », « Signalements », « Plan » (repères communs),
-// « FAQ » (réponses de l'assistant), « Annonces » (messages admin) et « Allees » (allées fermées / sens modifiés).
+// « FAQ » (réponses de l'assistant), « Annonces » (messages admin), « Allees » (allées fermées / sens modifiés),
+// « Quiz » (quiz créés par les admins) et « Reglages » (quotas, prime, heures : communs à tous, modifiés par les admins).
 // À coller dans Extensions › Apps Script, puis Déployer › Gérer les déploiements › Modifier (crayon)
 // › Version : Nouvelle version › Déployer. L'adresse de l'appli Web ne change pas.
 // (Exécuter en tant que : moi ; Qui a accès : Tout le monde) : les préparateurs n'ont pas besoin de compte Google.
@@ -13,6 +14,11 @@ const PLAN = 'Plan';
 const FAQ = 'FAQ';
 const ANN = 'Annonces';
 const AISLE = 'Allees';
+const QUIZ = 'Quiz';
+const SET = 'Reglages';
+const Q_HEAD = ['id', 'titre', 'questions', 'supprime', 'maj', 'par', 'date'];
+const S_HEAD = ['cle', 'valeur', 'maj', 'par', 'date'];
+const S_KEYS = ['h', 'd', 'pause', 'prime', 'hyper', 'market', 'proxi', 'carton', 'cash'];
 // Utilisé une seule fois : à l'ajout de la colonne « admin », les comptes existants à ces noms la reçoivent.
 const FIRST_ADMINS = ['nael ben ahmed', 'mickael'];
 const C_HEAD = ['nom', 'mdp_hash', 'donnees', 'maj', 'date_maj', 'badge', 'admin'];
@@ -92,7 +98,7 @@ function handle(r) {
   if (r.action === 'report') return addReport(r, name, admin);
   if (r.action === 'confirm' || r.action === 'resolve') return updateReport(r, name, admin);
   // Actions réservées aux administrateurs
-  const ADMIN_ACTIONS = ['admin_accounts', 'admin_set_role', 'admin_report_stats', 'plan_set', 'faq_set', 'announce', 'aisle_set'];
+  const ADMIN_ACTIONS = ['admin_accounts', 'admin_set_role', 'admin_report_stats', 'plan_set', 'faq_set', 'announce', 'aisle_set', 'quiz_set', 'settings_set'];
   if (ADMIN_ACTIONS.indexOf(r.action) >= 0) {
     if (!admin) return { ok: false, error: 'forbidden' };
     if (r.action === 'admin_accounts') return adminAccounts(vals);
@@ -101,6 +107,8 @@ function handle(r) {
     if (r.action === 'plan_set') return setPlan(r, name);
     if (r.action === 'faq_set') return setFaq(r, name);
     if (r.action === 'announce') return setAnnounce(r, name);
+    if (r.action === 'quiz_set') return setQuiz(r, name);
+    if (r.action === 'settings_set') return setSettings(r, name);
     return setAisle(r, name);
   }
   return { ok: false, error: 'action' };
@@ -237,6 +245,23 @@ function setAisle(r, name) {
   return listReports(0);
 }
 
+// Quiz créé par un administrateur : titre + questions [{q, o:[réponses], ok:index de la bonne}].
+function setQuiz(r, name) {
+  const qs = (Array.isArray(r.qs) ? r.qs : []).slice(0, 40).map(x => ({ q: String(x.q || '').slice(0, 200),
+    o: (Array.isArray(x.o) ? x.o : []).slice(0, 6).map(o => String(o).slice(0, 120)), ok: Math.max(0, Number(x.ok) || 0) }))
+    .filter(x => x.q && x.o.length >= 2 && x.ok < x.o.length);
+  if (!r.deleted && (!String(r.title || '').trim() || !qs.length)) return { ok: false, error: 'missing' };
+  upsert(quizSheet(), [newId('z', r), String(r.title || '').slice(0, 80), JSON.stringify(qs), r.deleted ? 1 : 0, Date.now(), name, new Date()]);
+  return listReports(0);
+}
+
+// Réglages communs (quotas colis/h, prime, heures par jour…), une ligne par réglage.
+function setSettings(r, name) {
+  const sh = settingsSheet(), s = r.set || {};
+  S_KEYS.forEach(k => { const v = Number(s[k]); if (s[k] !== undefined && isFinite(v) && v >= 0) upsert(sh, [k, v, Date.now(), name, new Date()]); });
+  return listReports(0);
+}
+
 function listReports(since) {
   const now = Date.now();
   let ver = 0;
@@ -273,8 +298,19 @@ function listReports(since) {
     const st = String(v[1] || 'normal');
     if (st !== 'normal' && A_STATES.indexOf(st) >= 0) aisles.push({ id: String(v[0]).toUpperCase(), st, note: String(v[2] || ''), by: String(v[4] || '') });
   });
+  const quizzes = [];
+  quizSheet().getDataRange().getValues().forEach((v, i) => {
+    if (!i) return; ver = Math.max(ver, Number(v[4]) || 0);
+    if (Number(v[3])) return; let qs = []; try { qs = JSON.parse(v[2] || '[]'); } catch (e) {}
+    if (qs.length) quizzes.push({ id: String(v[0]), title: String(v[1]), qs, by: String(v[5] || ''), at: Number(v[4]) || 0 });
+  });
+  const settings = {};
+  settingsSheet().getDataRange().getValues().forEach((v, i) => {
+    if (!i) return; ver = Math.max(ver, Number(v[2]) || 0);
+    const k = String(v[0]).trim(), x = Number(v[1]); if (S_KEYS.indexOf(k) >= 0 && isFinite(x)) settings[k] = x;
+  });
   if (since && since === ver) return { ok: true, same: true, ver };
-  return { ok: true, ver, reports: list, plan, faq, ann, aisles };
+  return { ok: true, ver, reports: list, plan, faq, ann, aisles, quizzes, settings };
 }
 
 function sheet() {
@@ -307,5 +343,7 @@ function planSheet() { return namedSheet(PLAN, P_HEAD); }
 function faqSheet() { return namedSheet(FAQ, F_HEAD); }
 function annSheet() { return namedSheet(ANN, A_HEAD); }
 function aisleSheet() { return namedSheet(AISLE, L_HEAD); }
+function quizSheet() { return namedSheet(QUIZ, Q_HEAD); }
+function settingsSheet() { return namedSheet(SET, S_HEAD); }
 
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }

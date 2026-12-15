@@ -3,9 +3,9 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
-<link rel="stylesheet" href="css/app.css?v=202612150928">
+<link rel="stylesheet" href="css/app.css?v=202612150940">
 
-<div id="gate" hidden><div class="gbox"><p class="glogo">Guide Préparateur</p><p class="gsub">Connecte-toi pour accéder à l'appli.</p><div class="card" id="gateCard"></div><button class="linkbtn" id="gateInstall" style="align-self:center">Télécharger l'application</button></div></div>
+<div id="gate" hidden><div class="gbox"><p class="glogo">Guide Préparateur</p><div class="card" id="gateCard"></div><button class="linkbtn" id="gateInstall" style="align-self:center">Télécharger l'application</button></div></div>
 <div id="modal" class="modal" hidden role="dialog" aria-modal="true"><div class="mbox"><button class="mclose" id="mClose" aria-label="Fermer">✕</button><div id="mBody"></div></div></div>
 <div class="app">
 <div id="annBar" class="annbar" hidden></div>
@@ -14,7 +14,7 @@
     <div class="mapwrap" id="mapwrap"><canvas id="map" aria-label="Plan de l'entrepôt"></canvas></div>
     <div class="top">
       <div class="searchcard" id="searchcard">
-        <div class="srow"><input id="to" autocomplete="off" enterkeyhint="search" placeholder="Où vas-tu ? Emplacement, quai, imprimante 52…" aria-label="Destination"></div>
+        <div class="srow"><input id="to" autocomplete="off" enterkeyhint="search" placeholder="Emplacement, quai, imprimante…" aria-label="Destination"></div>
         <div class="fromline"><span class="dot"></span><span>Départ :</span><b id="fromLbl">—</b><span style="flex:1"></span><button class="linkbtn" id="whereBtn">Où suis-je ?</button></div>
         <div class="quick"><button data-near="imprimante">Imprimante la plus proche</button><button data-near="filmeuse">Filmeuse la plus proche</button></div>
         <ul class="results" id="toRes" hidden></ul>
@@ -38,7 +38,7 @@
       <div id="prodStart" class="card">
         <div class="hrow"><div class="lbl">Type de mission</div><button class="qbtn" data-help="Prod" aria-label="Comment ça marche ?">?</button></div>
         <div class="types" id="types"></div>
-        <div class="field" id="autreF" hidden><label class="lbl" for="autreSel">Tâche annexe</label><select class="inp" id="autreSel"></select><input class="inp" id="autreLbl" placeholder="Préciser la tâche" enterkeyhint="go" maxlength="40" hidden><div class="small">Début : <b id="annexStart">--:--</b> (automatique, à l'appui sur Démarrer). L'heure de fin se renseigne à la fin.</div></div>
+        <div class="field" id="autreF" hidden><label class="lbl" for="autreSel">Tâche annexe</label><select class="inp" id="autreSel"></select><input class="inp" id="autreLbl" placeholder="Préciser la tâche" enterkeyhint="go" maxlength="40" hidden><div class="small">Début : <b id="annexStart">--:--</b></div></div>
         <div class="field" id="colisF"><label class="lbl" for="nColis">Nombre de colis</label><input class="inp bigin" id="nColis" type="number" min="1" inputmode="numeric" pattern="[0-9]*" placeholder="0" enterkeyhint="go"></div>
         <div class="planned" id="planned">&nbsp;</div>
         <button class="btn primary xl" id="startBtn">Démarrer</button>
@@ -66,24 +66,21 @@
       <div class="card" id="dayCard"></div>
       <div class="card" id="weekCard"></div>
       <div class="card" id="monthCard"></div>
-      <div class="card" id="quizCard"></div>
+      <div class="card" id="quizCard" hidden></div>
       <details class="card fold"><summary>Planning de la semaine</summary>
-        <p class="note">Colle ton planning : l'appli lit les horaires et remplit les heures de chaque jour. Tu peux les modifier ensuite jour par jour.</p>
         <textarea class="inp" id="planTxt" placeholder="Semaine 48&#10;Lundi : 6h00-13h30&#10;Mardi : repos"></textarea>
         <button class="btn" id="planRead">Lire le planning</button>
         <div id="planOut"></div>
       </details>
-      <div class="card"><div class="lbl">Paramètres</div><div class="hrow"><label for="nightT"><b>Mode nuit</b><br><span class="small">Écran sombre, moins éblouissant</span></label><label class="switch"><input type="checkbox" id="nightT"><span></span></label></div><div class="hrow"><span><b>Application</b><br><span class="small" id="instTxt">Installe l'appli sur ton téléphone</span></span><button class="btn primary" id="installBtn" style="padding:9px 14px;flex:none">Télécharger</button></div></div>
-      <details class="card fold"><summary>Réglages</summary><div class="setgrid" id="setgrid"></div></details>
+      <div class="card"><div class="lbl">Paramètres</div><div class="hrow"><label for="nightT"><b>Mode nuit</b></label><label class="switch"><input type="checkbox" id="nightT"><span></span></label></div><div class="hrow"><span><b>Application</b> <span class="small" id="instTxt"></span></span><button class="btn primary" id="installBtn" style="padding:9px 14px;flex:none">Télécharger</button></div></div>
+      <details class="card fold" id="setFold" hidden><summary>Réglages (admin)</summary><div class="setgrid" id="setgrid"></div></details>
       <details class="card fold"><summary>Repères du plan</summary>
-        <p class="note">Les imprimantes sont déjà sur le plan. Ajoute ici les filmeuses, chargeurs… Place-les en touchant le plan, ils deviennent cherchables.</p>
         <button class="btn primary" id="poiAdd">Ajouter un repère sur le plan</button>
         <ul class="list" id="poiList"></ul>
         <div class="btnrow"><button class="btn" id="poiCopy">Copier la liste</button><button class="btn" id="poiImportBtn">Importer</button></div>
         <div id="poiImport" hidden class="field"><textarea class="inp" id="poiImportTxt" placeholder="Colle ici une liste copiée"></textarea><button class="btn primary" id="poiImportGo">Importer</button></div>
         <p class="note" id="poiMsg"></p>
       </details>
-      <p class="note">Calculs repris de l'outil Quota colis.</p>
     </div>
   </section>
 </main>
@@ -95,14 +92,14 @@
 </nav>
 </div>
 
-<script src="js/logique.js?v=202612150928"></script>
-<script src="js/app.js?v=202612150928"></script>
+<script src="js/logique.js?v=202612150940"></script>
+<script src="js/app.js?v=202612150940"></script>
 
 <div id="updToast" hidden style="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:600;font-size:14px;z-index:50;box-shadow:var(--shadow)">Appli mise à jour</div>
 <script>
 /* Mises à jour automatiques : à l'ouverture et à chaque retour sur l'appli, on vérifie version.json.
    Si une nouvelle version existe, le service worker l'installe et la page se recharge (le chrono et les données sont conservés). */
-(()=>{const APP_VERSION='202612150928';if(!('serviceWorker' in navigator))return;
+(()=>{const APP_VERSION='202612150940';if(!('serviceWorker' in navigator))return;
   let reloading=false;const hadCtrl=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloading||!hadCtrl)return;reloading=true;try{sessionStorage.setItem('gp_upd','1')}catch(e){}location.reload()});
   try{if(sessionStorage.getItem('gp_upd')){sessionStorage.removeItem('gp_upd');const t=document.getElementById('updToast');t.hidden=false;setTimeout(()=>t.hidden=true,3000)}}catch(e){}
