@@ -1,20 +1,32 @@
-// Stockage MapPrep dans ce Google Sheet : onglets « Comptes », « Signalements » et « Plan » (repères communs).
+// Stockage MapPrep dans ce Google Sheet : onglets « Comptes », « Signalements », « Plan » (repères communs),
+// « FAQ » (réponses de l'assistant), « Annonces » (messages admin) et « Allees » (allées fermées / sens modifiés).
 // À coller dans Extensions › Apps Script, puis Déployer › Gérer les déploiements › Modifier (crayon)
 // › Version : Nouvelle version › Déployer. L'adresse de l'appli Web ne change pas.
 // (Exécuter en tant que : moi ; Qui a accès : Tout le monde) : les préparateurs n'ont pas besoin de compte Google.
+//
+// Administrateurs : colonne « admin » de l'onglet Comptes (« oui » = administrateur).
+// Le nom du compte ne donne AUCUN droit : seul le propriétaire du Sheet (en écrivant « oui ») ou un
+// administrateur (depuis l'appli, Profil › Administration) peut nommer un administrateur.
 const SHEET = 'Comptes';
 const REPORTS = 'Signalements';
 const PLAN = 'Plan';
-// Administrateurs : voient tous les comptes, posent des signalements sans limite de durée, modifient le plan.
-// Noms comparés sans accents ni majuscules.
-const ADMINS = ['nael ben ahmed', 'mickael'];
+const FAQ = 'FAQ';
+const ANN = 'Annonces';
+const AISLE = 'Allees';
+// Utilisé une seule fois : à l'ajout de la colonne « admin », les comptes existants à ces noms la reçoivent.
+const FIRST_ADMINS = ['nael ben ahmed', 'mickael'];
+const C_HEAD = ['nom', 'mdp_hash', 'donnees', 'maj', 'date_maj', 'badge', 'admin'];
 const R_HEAD = ['id', 'type', 'x', 'y', 'lieu', 'note', 'auteur', 'cree', 'date', 'expire', 'statut', 'confirmations', 'maj', 'regle_par', 'date_regle'];
 const P_HEAD = ['id', 'type', 'nom', 'detail', 'x', 'y', 'supprime', 'maj', 'par', 'date'];
+const F_HEAD = ['id', 'question', 'mots_cles', 'reponse', 'supprime', 'maj', 'par', 'date'];
+const A_HEAD = ['id', 'texte', 'niveau', 'expire', 'supprime', 'maj', 'par', 'date'];
+const L_HEAD = ['allee', 'etat', 'note', 'maj', 'par', 'date'];
 const R_TYPES = ['filmeuse_hs', 'imprimante_hs', 'flaque', 'obstacle', 'allee_bloquee', 'casse', 'eclairage', 'autre'];
+const A_STATES = ['normal', 'inverse', 'libre', 'fermee'];
 const MAX_TTL = 72 * 3600 * 1000, ADMIN_TTL = 30 * 24 * 3600 * 1000, FOREVER = 10 * 365 * 24 * 3600 * 1000;
 
 function norm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
-function isAdmin(name) { return ADMINS.indexOf(norm(name)) >= 0; }
+function isAdminRow(v) { return /^(oui|x|1|true|vrai|admin)$/i.test(String(v[6] === undefined ? '' : v[6]).trim()); }
 
 function doGet() { return out({ ok: true, app: 'mapprep' }); }
 
@@ -27,7 +39,7 @@ function doPost(e) {
 }
 
 function handle(r) {
-  // Lecture des signalements et du plan commun : ouverte, et très légère si rien n'a changé.
+  // Lecture des signalements, du plan, de la FAQ, des annonces et des allées : ouverte, et très légère si rien n'a changé.
   if (r.action === 'reports') return listReports(Number(r.since) || 0);
 
   const sh = sheet();
@@ -38,7 +50,7 @@ function handle(r) {
     const b = String(r.badge || '');
     if (!b) return { ok: false, error: 'missing' };
     for (let i = 1; i < vals.length; i++) if (String(vals[i][5]) === b) {
-      return { ok: true, name: String(vals[i][0]), hash: String(vals[i][1]), data: JSON.parse(vals[i][2] || '{}'), updated: Number(vals[i][3]) || 0, admin: isAdmin(vals[i][0]) };
+      return { ok: true, name: String(vals[i][0]), hash: String(vals[i][1]), data: JSON.parse(vals[i][2] || '{}'), updated: Number(vals[i][3]) || 0, admin: isAdminRow(vals[i]) };
     }
     return { ok: false, error: 'no_badge' };
   }
@@ -53,15 +65,17 @@ function handle(r) {
 
   if (r.action === 'register') {
     if (row > 0) return { ok: false, error: 'exists' };
+    // Pas deux comptes au nom presque identique (accents, majuscules, espaces).
+    if (vals.some((v, i) => i > 0 && norm(v[0]) === norm(name))) return { ok: false, error: 'exists' };
     const b = String(r.badge || '');
     if (badgeUsed(b)) return { ok: false, error: 'badge_used' };
-    sh.appendRow([name, r.hash, data, Number(r.updated) || Date.now(), new Date(), b]);
-    return { ok: true, updated: Number(r.updated) || Date.now(), admin: isAdmin(name) };
+    sh.appendRow([name, r.hash, data, Number(r.updated) || Date.now(), new Date(), b, '']);
+    return { ok: true, updated: Number(r.updated) || Date.now(), admin: false };
   }
   if (row < 0) return { ok: false, error: 'unknown' };
   const v = vals[row - 1];
   if (String(v[1]) !== r.hash) return { ok: false, error: 'password' };
-  const admin = isAdmin(name);
+  const admin = isAdminRow(v);
   if (r.action === 'login') return { ok: true, data: JSON.parse(v[2] || '{}'), updated: Number(v[3]) || 0, admin, badge: !!v[5] };
   if (r.action === 'save') {
     sh.getRange(row, 3, 1, 3).setValues([[data, Number(r.updated) || Date.now(), new Date()]]);
@@ -78,15 +92,21 @@ function handle(r) {
   if (r.action === 'report') return addReport(r, name, admin);
   if (r.action === 'confirm' || r.action === 'resolve') return updateReport(r, name, admin);
   // Actions réservées aux administrateurs
-  if (r.action === 'admin_accounts' || r.action === 'plan_set') {
+  const ADMIN_ACTIONS = ['admin_accounts', 'admin_set_role', 'admin_report_stats', 'plan_set', 'faq_set', 'announce', 'aisle_set'];
+  if (ADMIN_ACTIONS.indexOf(r.action) >= 0) {
     if (!admin) return { ok: false, error: 'forbidden' };
     if (r.action === 'admin_accounts') return adminAccounts(vals);
-    return setPlan(r, name);
+    if (r.action === 'admin_set_role') return setRole(sh, vals, r, name);
+    if (r.action === 'admin_report_stats') return reportStats();
+    if (r.action === 'plan_set') return setPlan(r, name);
+    if (r.action === 'faq_set') return setFaq(r, name);
+    if (r.action === 'announce') return setAnnounce(r, name);
+    return setAisle(r, name);
   }
   return { ok: false, error: 'action' };
 }
 
-// Tous les comptes, avec seulement les 45 derniers jours (pour rester léger sur le réseau).
+// Tous les comptes, avec seulement les 45 derniers jours (pour rester léger sur le réseau), et le score du quiz.
 function adminAccounts(vals) {
   const cut = Utilities.formatDate(new Date(Date.now() - 45 * 864e5), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   const keep = o => { const x = {}; Object.keys(o || {}).forEach(k => { if (k >= cut) x[k] = o[k]; }); return x; };
@@ -94,10 +114,23 @@ function adminAccounts(vals) {
   for (let i = 1; i < vals.length; i++) {
     let d = {}; try { d = JSON.parse(vals[i][2] || '{}'); } catch (e) {}
     const q = d.quota || {};
-    list.push({ name: String(vals[i][0]), updated: Number(vals[i][3]) || 0, badge: !!vals[i][5], admin: isAdmin(vals[i][0]),
-      quota: { set: q.set || null, data: keep(q.data), hrs: keep(q.hrs), plan: keep(q.plan) } });
+    list.push({ name: String(vals[i][0]), updated: Number(vals[i][3]) || 0, badge: !!vals[i][5], admin: isAdminRow(vals[i]),
+      quota: { set: q.set || null, data: keep(q.data), hrs: keep(q.hrs), plan: keep(q.plan) }, quiz: d.quiz || null });
   }
   return { ok: true, accounts: list };
+}
+
+// Donner / retirer les droits administrateur à un autre compte (jamais à soi-même, pour ne pas se bloquer).
+function setRole(sh, vals, r, me) {
+  const target = String(r.target || '').trim().toLowerCase();
+  if (!target) return { ok: false, error: 'missing' };
+  if (target === me) return { ok: false, error: 'self' };
+  for (let i = 1; i < vals.length; i++) if (String(vals[i][0]) === target) {
+    sh.getRange(i + 1, 7).setValue(r.admin ? 'oui' : '');
+    vals[i][6] = r.admin ? 'oui' : '';
+    return adminAccounts(vals);
+  }
+  return { ok: false, error: 'unknown' };
 }
 
 function ttlOf(r, admin) {
@@ -136,17 +169,71 @@ function updateReport(r, name, admin) {
   return listReports(0);
 }
 
+// Top des signalements sur 30 jours : par type, par lieu (regroupé par allée), par auteur, temps moyen de résolution.
+function reportStats() {
+  const rv = reportSheet().getDataRange().getValues();
+  const now = Date.now(), cut = now - 30 * 864e5;
+  const byType = {}, byPlace = {}, byUser = {};
+  let total = 0, active = 0, resN = 0, resMs = 0, conf = 0;
+  for (let i = 1; i < rv.length; i++) {
+    const v = rv[i], at = Number(v[7]) || 0;
+    if (at < cut) continue;
+    total++;
+    const type = String(v[1] || 'autre');
+    byType[type] = (byType[type] || 0) + 1;
+    const lab = String(v[4] || '').trim();
+    const m = lab.match(/\b([A-Z])-(\d{2})\b/);
+    const place = m ? 'Allée ' + m[1] + '-' + m[2] : (lab || 'Lieu non précisé');
+    const p = byPlace[place] || (byPlace[place] = { n: 0, types: {} });
+    p.n++; p.types[type] = (p.types[type] || 0) + 1;
+    const who = String(v[6] || '?');
+    byUser[who] = (byUser[who] || 0) + 1;
+    conf += Number(v[11]) || 0;
+    if (v[10] === 'actif' && (Number(v[9]) || 0) > now) active++;
+    if (v[10] === 'regle') { const t = (Number(v[12]) || 0) - at; if (t > 0) { resN++; resMs += t; } }
+  }
+  const top = (o, n) => Object.keys(o).map(k => ({ k, n: typeof o[k] === 'number' ? o[k] : o[k].n, types: o[k].types }))
+    .sort((a, b) => b.n - a.n).slice(0, n);
+  return { ok: true, stats: { days: 30, total, active, conf, resolved: resN, avgResMin: resN ? Math.round(resMs / resN / 60000) : 0,
+    types: top(byType, 8), places: top(byPlace, 8), users: top(byUser, 5) } };
+}
+
+// Ligne identifiée par sa 1re colonne : modifiée si elle existe, ajoutée sinon.
+function upsert(sh, rowv) {
+  const vals = sh.getDataRange().getValues();
+  for (let i = 1; i < vals.length; i++) if (String(vals[i][0]) === String(rowv[0])) { sh.getRange(i + 1, 1, 1, rowv.length).setValues([rowv]); return; }
+  sh.appendRow(rowv);
+}
+const newId = (p, r) => String(r.id || (p + Date.now().toString(36))).slice(0, 24);
+
 // Repère commun du plan (ajout, déplacement, renommage, suppression), visible par tout le monde.
 function setPlan(r, name) {
-  const sh = planSheet();
-  const vals = sh.getDataRange().getValues();
-  const now = Date.now();
-  const id = String(r.id || ('c' + now.toString(36))).slice(0, 24);
-  const rowv = [id, String(r.type || 'autre').slice(0, 20), String(r.pname || '').slice(0, 60), String(r.sub || '').slice(0, 80),
-    Math.round(Number(r.x)) || 0, Math.round(Number(r.y)) || 0, r.deleted ? 1 : 0, now, name, new Date()];
-  let found = false;
-  for (let i = 1; i < vals.length; i++) if (String(vals[i][0]) === id) { sh.getRange(i + 1, 1, 1, rowv.length).setValues([rowv]); found = true; break; }
-  if (!found) sh.appendRow(rowv);
+  upsert(planSheet(), [newId('c', r), String(r.type || 'autre').slice(0, 20), String(r.pname || '').slice(0, 60), String(r.sub || '').slice(0, 80),
+    Math.round(Number(r.x)) || 0, Math.round(Number(r.y)) || 0, r.deleted ? 1 : 0, Date.now(), name, new Date()]);
+  return listReports(0);
+}
+
+// Question / réponse de l'assistant, écrite par un administrateur (ou directement dans l'onglet FAQ).
+function setFaq(r, name) {
+  upsert(faqSheet(), [newId('q', r), String(r.q || '').slice(0, 160), String(r.keys || '').slice(0, 200), String(r.a || '').slice(0, 1500),
+    r.deleted ? 1 : 0, Date.now(), name, new Date()]);
+  return listReports(0);
+}
+
+// Annonce affichée en bandeau à tout le monde. ttl en ms (0 = jusqu'à retrait).
+function setAnnounce(r, name) {
+  const now = Date.now(), ttl = Number(r.ttl);
+  upsert(annSheet(), [newId('a', r), String(r.text || '').slice(0, 300), r.level === 'alerte' ? 'alerte' : 'info',
+    ttl > 0 ? now + Math.min(ttl, 90 * 864e5) : 0, r.deleted ? 1 : 0, now, name, new Date()]);
+  return listReports(0);
+}
+
+// Allée fermée, sens inversé ou sans sens imposé ; « normal » remet le sens en serpent.
+function setAisle(r, name) {
+  const id = String(r.aid || '').toUpperCase().slice(0, 8);
+  if (!/^[A-Z]-\d{2}$/.test(id)) return { ok: false, error: 'missing' };
+  const st = A_STATES.indexOf(r.st) >= 0 ? r.st : 'normal';
+  upsert(aisleSheet(), [id, st, String(r.note || '').slice(0, 100), Date.now(), name, new Date()]);
   return listReports(0);
 }
 
@@ -163,22 +250,48 @@ function listReports(since) {
     list.push({ id: String(v[0]), type: v[1], x: Number(v[2]), y: Number(v[3]), label: v[4], note: v[5], by: v[6], at: Number(v[7]), exp, conf: Number(v[11]) || 0 });
   }
   const plan = [];
-  const pv = planSheet().getDataRange().getValues();
-  for (let i = 1; i < pv.length; i++) {
-    const v = pv[i];
-    ver = Math.max(ver, Number(v[7]) || 0);
+  planSheet().getDataRange().getValues().forEach((v, i) => {
+    if (!i) return; ver = Math.max(ver, Number(v[7]) || 0);
     plan.push({ id: String(v[0]), type: v[1], name: v[2], sub: v[3], x: Number(v[4]), y: Number(v[5]), deleted: !!Number(v[6]) });
-  }
+  });
+  const faq = [];
+  faqSheet().getDataRange().getValues().forEach((v, i) => {
+    if (!i || !String(v[1] || v[2]).trim()) return; ver = Math.max(ver, Number(v[5]) || 0);
+    if (Number(v[4])) return;
+    faq.push({ id: String(v[0] || ('ligne' + (i + 1))), q: String(v[1]), keys: String(v[2]), a: String(v[3]) });
+  });
+  const ann = [];
+  annSheet().getDataRange().getValues().forEach((v, i) => {
+    if (!i) return; const exp = Number(v[3]) || 0;
+    ver = Math.max(ver, Number(v[5]) || 0, exp && exp < now ? exp : 0);
+    if (Number(v[4]) || (exp && exp < now) || !String(v[1]).trim()) return;
+    ann.push({ id: String(v[0]), text: String(v[1]), level: v[2] === 'alerte' ? 'alerte' : 'info', exp, by: String(v[6] || ''), at: Number(v[5]) || 0 });
+  });
+  const aisles = [];
+  aisleSheet().getDataRange().getValues().forEach((v, i) => {
+    if (!i) return; ver = Math.max(ver, Number(v[3]) || 0);
+    const st = String(v[1] || 'normal');
+    if (st !== 'normal' && A_STATES.indexOf(st) >= 0) aisles.push({ id: String(v[0]).toUpperCase(), st, note: String(v[2] || ''), by: String(v[4] || '') });
+  });
   if (since && since === ver) return { ok: true, same: true, ver };
-  return { ok: true, ver, reports: list, plan };
+  return { ok: true, ver, reports: list, plan, faq, ann, aisles };
 }
 
 function sheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sh = ss.getSheetByName(SHEET);
   if (!sh) { sh = ss.getSheets()[0]; sh.setName(SHEET); }
-  if (sh.getLastRow() === 0) sh.appendRow(['nom', 'mdp_hash', 'donnees', 'maj', 'date_maj', 'badge']);
-  else if (sh.getRange(1, 6).getValue() === '') sh.getRange(1, 6).setValue('badge');
+  if (sh.getLastRow() === 0) { sh.appendRow(C_HEAD); return sh; }
+  if (sh.getRange(1, 6).getValue() === '') sh.getRange(1, 6).setValue('badge');
+  if (sh.getRange(1, 7).getValue() === '') {
+    // Ajout de la colonne « admin » : les comptes existants des premiers administrateurs la reçoivent une seule fois.
+    sh.getRange(1, 7).setValue('admin');
+    const n = sh.getLastRow() - 1;
+    if (n > 0) {
+      const names = sh.getRange(2, 1, n, 1).getValues();
+      sh.getRange(2, 7, n, 1).setValues(names.map(x => [FIRST_ADMINS.indexOf(norm(x[0])) >= 0 ? 'oui' : '']));
+    }
+  }
   return sh;
 }
 
@@ -191,5 +304,8 @@ function namedSheet(n, head) {
 }
 function reportSheet() { return namedSheet(REPORTS, R_HEAD); }
 function planSheet() { return namedSheet(PLAN, P_HEAD); }
+function faqSheet() { return namedSheet(FAQ, F_HEAD); }
+function annSheet() { return namedSheet(ANN, A_HEAD); }
+function aisleSheet() { return namedSheet(AISLE, L_HEAD); }
 
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }

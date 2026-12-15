@@ -1,0 +1,64 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tests – Guide Préparateur</title>
+<style>body{font:15px/1.45 system-ui,sans-serif;margin:16px;max-width:760px}h1{font-size:22px}li{margin:3px 0}.ok{color:#1f8a4c}.ko{color:#c2372f;font-weight:700}#sum{font-size:18px;font-weight:700;padding:10px;border-radius:8px;background:#f2f4f7}</style>
+</head><body>
+<h1>Tests automatiques</h1>
+<p>Ouvre cette page après chaque modification (en ligne : <code>/mapprep/tests/</code>). Tout doit être vert avant de publier.</p>
+<div id="sum">Tests en cours…</div>
+<ul id="out"></ul>
+<script src="../js/logique.js"></script>
+<script>
+(async () => {
+  const out = document.getElementById('out'), res = [];
+  const t = async (name, fn) => { try { const r = await fn(); if (r === false) throw new Error('faux'); res.push([name, true]); } catch (e) { res.push([name, false, e && e.message || String(e)]); } };
+  const eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((m ? m + ' : ' : '') + 'attendu ' + JSON.stringify(b) + ', obtenu ' + JSON.stringify(a)); };
+  const ok = (c, m) => { if (!c) throw new Error(m || 'condition fausse'); };
+
+  const d = await (await fetch('../entrepot.json', { cache: 'no-store' })).json();
+  const P = GP.parseEntrepot(d), { W, H, REACH, AISLES, LOCS } = P;
+  const M = ov => { const ONEWAY = GP.oneWay(P, AISLES, ov || {}); return { W, H, REACH, ONEWAY, PEN: null }; };
+  const cellAt = (x, y) => { if (REACH[y * W + x]) return y * W + x; for (let r = 1; r < 5; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const i = (y + dy) * W + x + dx; if (REACH[i]) return i; } return -1; };
+  const goalsFor = (aid, ox, oy) => { const a = AISLES.get(aid), s = new Set(); for (const i of a.corr) if (Math.abs(i % W - ox) <= 2 && Math.abs(((i / W) | 0) - oy) <= 2) s.add(i); return s.size ? s : new Set(a.corr); };
+  const path = (m, src, goals) => { const r = GP.dijkstra(m, src, goals); if (r.hit < 0) return null; const c = []; for (let i = r.hit; i >= 0; i = r.prev[i]) c.push(i); return c.reverse(); };
+  const startCell = P.start[1] * W + P.start[0];
+
+  await t('Plan chargé (emplacements, allées, zone de départ accessible)', () => { ok(LOCS.length > 1000, LOCS.length + ' emplacements'); ok(AISLES.size > 50); ok(REACH[startCell] === 1); });
+  await t('Serpent : A-01 haut→bas, A-02 bas→haut, A-03 haut→bas', () => { M(); eq(AISLES.get('A-01').dir, 1, 'A-01'); eq(AISLES.get('A-02').dir, 2, 'A-02'); eq(AISLES.get('A-03').dir, 1, 'A-03'); });
+  await t('Serpent : F-01 gauche→droite, F-02 droite→gauche', () => { M(); eq(AISLES.get('F-01').dir, 3, 'F-01'); eq(AISLES.get('F-02').dir, 4, 'F-02'); });
+  await t('Itinéraires vers 40 emplacements : jamais à contresens', () => {
+    const m = M(); let n = 0;
+    for (let k = 0; k < LOCS.length; k += Math.floor(LOCS.length / 40)) { const o = LOCS[k], a = AISLES.get(o.aisle); if (!a.corr) continue;
+      const c = path(m, startCell, goalsFor(o.aisle, o.x, o.y)); ok(c, 'pas de chemin vers ' + o.id); ok(GP.respectsOneWay(c, W, m.ONEWAY), 'contresens vers ' + o.id); n++; }
+    ok(n >= 20, n + ' itinéraires testés'); });
+  await t('Admin : sens inversé de A-01 → bas→haut', () => { M({ 'A-01': { st: 'inverse' } }); eq(AISLES.get('A-01').dir, 2); eq(AISLES.get('A-01').base, 1); M(); });
+  await t('Admin : A-01 sans sens imposé → libre', () => { const m = M({ 'A-01': { st: 'libre' } }); eq(AISLES.get('A-01').dir, 0); ok([...AISLES.get('A-01').corr].every(i => m.ONEWAY[i] === 0)); M(); });
+  await t('Admin : allée fermée évitée par l\'itinéraire', () => {
+    const m = M({ 'B-04': { st: 'fermee' } }), a = AISLES.get('B-04'); ok(a.st === 'fermee' && a.corr);
+    const PEN = new Float32Array(W * H); for (const i of a.corr) PEN[i] = 400; m.PEN = PEN;
+    const o = AISLES.get('B-06').locs[5], c = path(m, startCell, goalsFor('B-06', o.x, o.y)); ok(c, 'pas de chemin');
+    ok(!c.some(i => a.corr.has(i)), 'le trajet traverse B-04 fermée'); M(); });
+  await t('Longueur d\'un chemin (diagonale = √2)', () => { eq(Math.round(GP.pathLen([0, W + 1, 2 * W + 2], W) * 1000), Math.round(2 * Math.SQRT2 * 1000)); });
+  await t('Alerte trajet : flaque à 2 cases détectée, flaque lointaine et autre type ignorés', () => {
+    const cells = []; for (let x = 10; x < 30; x++) cells.push(50 * W + x);
+    const reps = [{ id: 'a', type: 'flaque', x: 15, y: 52 }, { id: 'b', type: 'flaque', x: 15, y: 60 }, { id: 'c', type: 'filmeuse_hs', x: 20, y: 50 }];
+    const r = GP.alertsOnPath(cells, W, reps, x => x.type === 'flaque', 2); eq(r.map(x => x.id), ['a']); });
+  await t('Planning : « Lundi : 6h00-13h30 » → 7 h (pause 30 min)', () => { const r = GP.parsePlan('Semaine 48\nLundi : 6h00-13h30\nMardi : repos', 30); eq(r.wn, 48); eq(r.items[0].h, 7); eq(r.items[1].rest, true); });
+  await t('Planning : deux plages sans pause déduite', () => { const r = GP.parsePlan('Jeudi 6h-10h et 14h-17h', 30); eq(r.items[0].h, 7); });
+  await t('FAQ : mot-clé trouvé (accents et majuscules ignorés)', () => {
+    const faq = [{ id: '1', q: 'Où ranger les palettes vides ?', keys: 'palette vide, palettes vides', a: 'Zone P' }, { id: '2', q: 'Horaires de la cantine', keys: 'cantine', a: '11h30' }];
+    eq((GP.faqFind('ou je mets les PALETTES VIDES', faq) || {}).id, '1'); eq((GP.faqFind('la Cantine ouvre quand', faq) || {}).id, '2'); eq(GP.faqFind('B-07-012', faq), null); });
+  await t('FAQ : question proche sans mot-clé', () => { eq((GP.faqFind('ranger palettes vides où ?', [{ id: 'x', q: 'Où ranger les palettes vides ?', keys: '', a: 'Zone P' }]) || {}).id, 'x'); });
+  await t('Quiz : 8 questions, une bonne réponse chacune, réponses mélangées', () => {
+    const bank = Array.from({ length: 12 }, (_, i) => ({ q: 'Q' + i, o: ['bonne' + i, 'x', 'y'] }));
+    const qs = GP.quizPick(bank, 8); eq(qs.length, 8); ok(qs.every(q => q.o[q.ok] === 'bonne' + q.q.slice(1)), 'mauvais index'); ok(new Set(qs.map(q => q.q)).size === 8, 'doublons'); });
+  await t('Serveur (Code.gs) : le code se lit sans erreur de syntaxe', async () => {
+    const src = await (await fetch('../serveur/Code.gs', { cache: 'no-store' })).text(); new Function(src);
+    ['admin_set_role', 'admin_report_stats', 'faq_set', 'announce', 'aisle_set', 'isAdminRow'].forEach(k => ok(src.includes(k), k + ' manquant')); });
+
+  const ko = res.filter(r => !r[1]);
+  out.innerHTML = res.map(r => `<li class="${r[1] ? 'ok' : 'ko'}">${r[1] ? '✓' : '✗'} ${r[0]}${r[2] ? ' — ' + r[2].replace(/</g, '&lt;') : ''}</li>`).join('');
+  const s = document.getElementById('sum'); s.textContent = ko.length ? ko.length + ' test(s) en échec sur ' + res.length : 'Tous les tests passent (' + res.length + ')'; s.className = ko.length ? 'ko' : 'ok';
+  window.TEST_RESULT = { total: res.length, failed: ko.map(r => r[0] + ' — ' + r[2]) };
+})().catch(e => { document.getElementById('sum').textContent = 'Erreur : ' + e.message; window.TEST_RESULT = { total: 0, failed: ['chargement : ' + e.message] }; });
+</script>
+</body></html>
