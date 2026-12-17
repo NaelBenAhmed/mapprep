@@ -23,14 +23,14 @@
   const startCell = P.start[1] * W + P.start[0];
 
   await t('Plan chargé (emplacements, allées, zone de départ accessible)', () => { ok(LOCS.length > 1000, LOCS.length + ' emplacements'); ok(AISLES.size > 50); ok(REACH[startCell] === 1); });
-  await t('Serpent : A-01 haut→bas, A-02 bas→haut, A-03 haut→bas', () => { M(); eq(AISLES.get('A-01').dir, 1, 'A-01'); eq(AISLES.get('A-02').dir, 2, 'A-02'); eq(AISLES.get('A-03').dir, 1, 'A-03'); });
+  await t('Serpent A, B, C, E inversé : A-01 bas→haut, A-02 haut→bas, B-01/C-01/E-01 bas→haut', () => { M(); eq(AISLES.get('A-01').dir, 2, 'A-01'); eq(AISLES.get('A-02').dir, 1, 'A-02'); eq(AISLES.get('A-03').dir, 2, 'A-03'); for (const z of ['B', 'C', 'E']) { const a = AISLES.get(z + '-01'); if (a && a.dir) eq(a.dir, 2, z + '-01'); } });
   await t('Serpent : F-01 gauche→droite, F-02 droite→gauche', () => { M(); eq(AISLES.get('F-01').dir, 3, 'F-01'); eq(AISLES.get('F-02').dir, 4, 'F-02'); });
   await t('Itinéraires vers 40 emplacements : jamais à contresens', () => {
     const m = M(); let n = 0;
     for (let k = 0; k < LOCS.length; k += Math.floor(LOCS.length / 40)) { const o = LOCS[k], a = AISLES.get(o.aisle); if (!a.corr) continue;
       const c = path(m, startCell, goalsFor(o.aisle, o.x, o.y)); ok(c, 'pas de chemin vers ' + o.id); ok(GP.respectsOneWay(c, W, m.ONEWAY), 'contresens vers ' + o.id); n++; }
     ok(n >= 20, n + ' itinéraires testés'); });
-  await t('Admin : sens inversé de A-01 → bas→haut', () => { M({ 'A-01': { st: 'inverse' } }); eq(AISLES.get('A-01').dir, 2); eq(AISLES.get('A-01').base, 1); M(); });
+  await t('Admin : sens inversé de A-01 → haut→bas', () => { M({ 'A-01': { st: 'inverse' } }); eq(AISLES.get('A-01').dir, 1); eq(AISLES.get('A-01').base, 2); M(); });
   await t('Admin : A-01 sans sens imposé → libre', () => { const m = M({ 'A-01': { st: 'libre' } }); eq(AISLES.get('A-01').dir, 0); ok([...AISLES.get('A-01').corr].every(i => m.ONEWAY[i] === 0)); M(); });
   await t('Admin : allée fermée évitée par l\'itinéraire', () => {
     const m = M({ 'B-04': { st: 'fermee' } }), a = AISLES.get('B-04'); ok(a.st === 'fermee' && a.corr);

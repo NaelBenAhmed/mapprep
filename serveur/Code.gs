@@ -29,6 +29,8 @@ const A_HEAD = ['id', 'texte', 'niveau', 'expire', 'supprime', 'maj', 'par', 'da
 const L_HEAD = ['allee', 'etat', 'note', 'maj', 'par', 'date'];
 const R_TYPES = ['filmeuse_hs', 'imprimante_hs', 'flaque', 'obstacle', 'allee_bloquee', 'casse', 'eclairage', 'autre'];
 const A_STATES = ['normal', 'inverse', 'libre', 'fermee'];
+// Une alerte vit 30 minutes ; chaque nouveau signalement identique (même type, à moins de 3 cases) ou « Toujours là » la relance pour 30 minutes.
+const STD_TTL = 30 * 60 * 1000, SAME_DIST = 3;
 const MAX_TTL = 72 * 3600 * 1000, ADMIN_TTL = 30 * 24 * 3600 * 1000, FOREVER = 10 * 365 * 24 * 3600 * 1000;
 
 function norm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
@@ -45,9 +47,6 @@ function doPost(e) {
 }
 
 function handle(r) {
-  // Lecture des signalements, du plan, de la FAQ, des annonces et des allées : ouverte, et très légère si rien n'a changé.
-  if (r.action === 'reports') return listReports(Number(r.since) || 0);
-
   const sh = sheet();
   const vals = sh.getDataRange().getValues();
 
@@ -82,6 +81,9 @@ function handle(r) {
   const v = vals[row - 1];
   if (String(v[1]) !== r.hash) return { ok: false, error: 'password' };
   const admin = isAdminRow(v);
+  // Lecture des alertes, du plan, de la FAQ, des annonces… : réservée aux comptes de l'appli (plus d'accès anonyme
+  // avec la seule adresse du script). Très légère si rien n'a changé. Le nom de l'auteur n'est envoyé qu'aux admins.
+  if (r.action === 'reports') return listReports(Number(r.since) || 0, name, admin);
   if (r.action === 'login') return { ok: true, data: JSON.parse(v[2] || '{}'), updated: Number(v[3]) || 0, admin, badge: !!v[5] };
   if (r.action === 'save') {
     sh.getRange(row, 3, 1, 3).setValues([[data, Number(r.updated) || Date.now(), new Date()]]);
@@ -144,7 +146,8 @@ function setRole(sh, vals, r, me) {
 function ttlOf(r, admin) {
   const t = Number(r.ttl);
   if (admin && t === 0) return FOREVER; // permanent jusqu'à « C'est réglé »
-  return Math.min(admin ? ADMIN_TTL : MAX_TTL, Math.max(15 * 60 * 1000, t || 8 * 3600 * 1000));
+  if (admin && t > 0) return Math.min(ADMIN_TTL, Math.max(15 * 60 * 1000, t));
+  return STD_TTL;
 }
 
 function addReport(r, name, admin) {
@@ -152,12 +155,21 @@ function addReport(r, name, admin) {
   const type = R_TYPES.indexOf(r.type) >= 0 ? r.type : 'autre';
   const now = Date.now();
   const id = String(r.id || ('s' + now.toString(36))).slice(0, 24);
-  const ids = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues() : [];
-  if (!ids.some(x => String(x[0]) === id)) {
+  const vals = sh.getDataRange().getValues();
+  const x = Math.round(Number(r.x)) || 0, y = Math.round(Number(r.y)) || 0;
+  if (vals.some((v, i) => i > 0 && String(v[0]) === id)) return listReports(0, name, admin);
+  // Même problème déjà signalé tout près : on relance l'alerte existante au lieu d'en créer une deuxième.
+  for (let i = 1; i < vals.length; i++) {
+    const v = vals[i];
+    if (v[10] !== 'actif' || Number(v[9]) < now || v[1] !== type || Math.hypot(Number(v[2]) - x, Number(v[3]) - y) > SAME_DIST) continue;
+    sh.getRange(i + 1, 10, 1, 4).setValues([[Math.max(Number(v[9]) || 0, now + ttlOf(r, admin)), 'actif', (Number(v[11]) || 0) + 1, now]]);
+    return listReports(0, name, admin);
+  }
+  {
     sh.appendRow([id, type, Math.round(Number(r.x)) || 0, Math.round(Number(r.y)) || 0, String(r.label || '').slice(0, 60),
       String(r.note || '').slice(0, 140), name, now, new Date(), now + ttlOf(r, admin), 'actif', 0, now, '', '']);
   }
-  return listReports(0);
+  return listReports(0, name, admin);
 }
 
 function updateReport(r, name, admin) {
@@ -174,7 +186,7 @@ function updateReport(r, name, admin) {
     }
     break;
   }
-  return listReports(0);
+  return listReports(0, name, admin);
 }
 
 // Top des signalements sur 30 jours : par type, par lieu (regroupé par allée), par auteur, temps moyen de résolution.
@@ -218,14 +230,14 @@ const newId = (p, r) => String(r.id || (p + Date.now().toString(36))).slice(0, 2
 function setPlan(r, name) {
   upsert(planSheet(), [newId('c', r), String(r.type || 'autre').slice(0, 20), String(r.pname || '').slice(0, 60), String(r.sub || '').slice(0, 80),
     Math.round(Number(r.x)) || 0, Math.round(Number(r.y)) || 0, r.deleted ? 1 : 0, Date.now(), name, new Date()]);
-  return listReports(0);
+  return listReports(0, name, true);
 }
 
 // Question / réponse de l'assistant, écrite par un administrateur (ou directement dans l'onglet FAQ).
 function setFaq(r, name) {
   upsert(faqSheet(), [newId('q', r), String(r.q || '').slice(0, 160), String(r.keys || '').slice(0, 200), String(r.a || '').slice(0, 1500),
     r.deleted ? 1 : 0, Date.now(), name, new Date()]);
-  return listReports(0);
+  return listReports(0, name, true);
 }
 
 // Annonce affichée en bandeau à tout le monde. ttl en ms (0 = jusqu'à retrait).
@@ -233,7 +245,7 @@ function setAnnounce(r, name) {
   const now = Date.now(), ttl = Number(r.ttl);
   upsert(annSheet(), [newId('a', r), String(r.text || '').slice(0, 300), r.level === 'alerte' ? 'alerte' : 'info',
     ttl > 0 ? now + Math.min(ttl, 90 * 864e5) : 0, r.deleted ? 1 : 0, now, name, new Date()]);
-  return listReports(0);
+  return listReports(0, name, true);
 }
 
 // Allée fermée, sens inversé ou sans sens imposé ; « normal » remet le sens en serpent.
@@ -242,7 +254,7 @@ function setAisle(r, name) {
   if (!/^[A-Z]-\d{2}$/.test(id)) return { ok: false, error: 'missing' };
   const st = A_STATES.indexOf(r.st) >= 0 ? r.st : 'normal';
   upsert(aisleSheet(), [id, st, String(r.note || '').slice(0, 100), Date.now(), name, new Date()]);
-  return listReports(0);
+  return listReports(0, name, true);
 }
 
 // Quiz créé par un administrateur : titre + questions [{q, o:[réponses], ok:index de la bonne}].
@@ -252,17 +264,17 @@ function setQuiz(r, name) {
     .filter(x => x.q && x.o.length >= 2 && x.ok < x.o.length);
   if (!r.deleted && (!String(r.title || '').trim() || !qs.length)) return { ok: false, error: 'missing' };
   upsert(quizSheet(), [newId('z', r), String(r.title || '').slice(0, 80), JSON.stringify(qs), r.deleted ? 1 : 0, Date.now(), name, new Date()]);
-  return listReports(0);
+  return listReports(0, name, true);
 }
 
 // Réglages communs (quotas colis/h, prime, heures par jour…), une ligne par réglage.
 function setSettings(r, name) {
   const sh = settingsSheet(), s = r.set || {};
   S_KEYS.forEach(k => { const v = Number(s[k]); if (s[k] !== undefined && isFinite(v) && v >= 0) upsert(sh, [k, v, Date.now(), name, new Date()]); });
-  return listReports(0);
+  return listReports(0, name, true);
 }
 
-function listReports(since) {
+function listReports(since, me, admin) {
   const now = Date.now();
   let ver = 0;
   const list = [];
@@ -272,7 +284,7 @@ function listReports(since) {
     const maj = Number(v[12]) || 0, exp = Number(v[9]) || 0;
     ver = Math.max(ver, maj, exp < now ? exp : 0);
     if (v[10] !== 'actif' || exp < now) continue;
-    list.push({ id: String(v[0]), type: v[1], x: Number(v[2]), y: Number(v[3]), label: v[4], note: v[5], by: v[6], at: Number(v[7]), exp, conf: Number(v[11]) || 0 });
+    list.push({ id: String(v[0]), type: v[1], x: Number(v[2]), y: Number(v[3]), label: v[4], note: v[5], by: admin ? v[6] : "", mine: String(v[6]) === me, at: Number(v[7]), exp, conf: Number(v[11]) || 0 });
   }
   const plan = [];
   planSheet().getDataRange().getValues().forEach((v, i) => {

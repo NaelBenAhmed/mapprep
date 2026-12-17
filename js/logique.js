@@ -22,12 +22,14 @@ function parseEntrepot(d) {
 }
 
 /* Sens de circulation en serpent : dans chaque zone, allée impaire dans un sens, allée paire dans l'autre.
-   Allées verticales : impaire du haut vers le bas, paire du bas vers le haut.
+   Allées verticales : impaire du haut vers le bas, paire du bas vers le haut (inversé dans les bâtiments A, B, C, E).
    Allées horizontales : impaire de la gauche vers la droite, paire de la droite vers la gauche.
    Seul le couloir entre les deux rangées de racks est à sens unique.
    ov : réglages des administrateurs par allée { 'A-03': {st:'inverse'|'libre'|'fermee'|'normal'} }.
    Retour : ONEWAY[cellule] = 0 libre, 1 vers le bas, 2 vers le haut, 3 vers la droite, 4 vers la gauche. */
 const FLIP = { 1: 2, 2: 1, 3: 4, 4: 3 };
+// Dans ces bâtiments le serpent part dans l'autre sens : allée impaire du bas vers le haut, paire du haut vers le bas.
+const REVERSED_ZONES = new Set(['A', 'B', 'C', 'E']);
 function oneWay(M, aisles, ov) {
   const { W, H, REACH } = M, ONEWAY = new Uint8Array(W * H); ov = ov || {};
   for (const a of aisles.values()) {
@@ -37,6 +39,7 @@ function oneWay(M, aisles, ov) {
     if (h > w && w >= 2 && xs.size <= 3) { dir = odd ? 1 : 2; for (let x = a.minx + 1; x < a.maxx; x++) if (!xs.has(x)) for (let y = a.miny; y <= a.maxy; y++) cells.push(y * W + x); }
     else if (w > h && h >= 2 && ys.size <= 3) { dir = odd ? 3 : 4; for (let y = a.miny + 1; y < a.maxy; y++) if (!ys.has(y)) for (let x = a.minx; x <= a.maxx; x++) cells.push(y * W + x); }
     if (!dir) continue;
+    if (REVERSED_ZONES.has(a.id.split('-')[0])) dir = FLIP[dir]; // bâtiments A, B, C, E : serpent dans l'autre sens
     const corr = new Set(); for (const i of cells) if (REACH[i] && !ONEWAY[i]) corr.add(i);
     if (!corr.size) continue;
     const d = a.st === 'inverse' ? FLIP[dir] : a.st === 'libre' ? 0 : dir;

@@ -1,9 +1,9 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#ffffff"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Prépa"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><style>:root{padding-top:env(safe-area-inset-top)}body{margin:0}img{max-width:100%}</style><script>try{if(JSON.parse(localStorage.getItem("gp2_theme"))==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script></head><body>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#ffffff"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Prépa"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><style>:root{padding-top:env(safe-area-inset-top)}body{margin:0}img{max-width:100%}</style><script>try{var t=JSON.parse(localStorage.getItem("gp2_theme"));if(t==="dark"||t==="confort")document.documentElement.dataset.theme=t}catch(e){}</script></head><body>
 <title>Guide Préparateur Epaux</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
-<link rel="stylesheet" href="css/app.css?v=202612150956">
+<link rel="stylesheet" href="css/app.css?v=202612171318">
 
 <div id="gate" hidden><div class="gbox"><p class="glogo">Guide Préparateur</p><div class="card" id="gateCard"></div><button class="linkbtn" id="gateInstall" style="align-self:center">Télécharger l'application</button></div></div>
 <div id="modal" class="modal" hidden role="dialog" aria-modal="true"><div class="mbox"><button class="mclose" id="mClose" aria-label="Fermer">✕</button><div id="mBody"></div></div></div>
@@ -16,17 +16,13 @@
       <div class="searchcard" id="searchcard">
         <div class="srow"><input id="to" autocomplete="off" enterkeyhint="search" placeholder="Emplacement, quai, imprimante…" aria-label="Destination"></div>
         <div class="fromline"><span class="dot"></span><span>Départ :</span><b id="fromLbl">—</b><span style="flex:1"></span><button class="linkbtn" id="whereBtn">Où suis-je ?</button></div>
-        <div class="quick"><button data-near="imprimante">Imprimante la plus proche</button><button data-near="filmeuse">Filmeuse la plus proche</button></div>
         <ul class="results" id="toRes" hidden></ul>
       </div>
     </div>
     <div class="hint" id="hint" hidden></div>
     <div class="fab" id="fab">
       <button id="repBtn" class="repfab" aria-label="Signaler une anomalie" title="Signaler une anomalie"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5" stroke-linecap="round"/></svg><span class="rcount" id="repCount" hidden></span></button>
-      <button data-help="Plan" aria-label="Comment ça marche ?" title="Comment ça marche ?">?</button>
       <button id="locBtn" aria-label="Me localiser" title="Me localiser"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
-      <button id="zin" aria-label="Zoomer">+</button>
-      <button id="zout" aria-label="Dézoomer">−</button>
       <button id="zfit" aria-label="Voir tout le plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     </div>
     <button class="syncpill" id="syncPill" title="Actualiser maintenant"></button>
@@ -48,58 +44,93 @@
     </div>
   </section>
 
+  <section class="view scroll" id="vRecap" hidden>
+    <div class="wrap">
+      <div class="card" id="rcQuota"></div>
+      <div class="card" id="rcAdd">
+        <div class="lbl">Ajouter une prod</div>
+        <div class="addrow"><select class="inp" id="rcF"></select><input class="inp" id="rcN" type="number" min="1" inputmode="numeric" placeholder="Colis" enterkeyhint="done"><button class="btn primary" id="rcGo">Ajouter</button></div>
+        <div class="mchips" id="rcList"></div>
+      </div>
+      <div class="card" id="rcAlerts"></div>
+      <div class="card" id="rcAnn" hidden></div>
+      <div class="card" id="rcPlan"></div>
+    </div>
+  </section>
+
   <section class="view" id="vAide" hidden>
     <div class="chat">
       <div class="msgs" id="msgs"><div class="in" id="msgsIn" aria-live="polite"></div></div>
       <div class="sugg" id="sugg"></div>
-      <form class="cin" id="chatForm" autocomplete="off"><div class="wrapin"><input id="chatIn" enterkeyhint="send" placeholder="Pose ta question…" aria-label="Question"><button type="submit" aria-label="Envoyer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></form>
+      <form class="cin" id="chatForm" autocomplete="off"><div class="wrapin"><button type="button" class="micbtn" id="micBtn" aria-label="Poser la question à voix haute" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><input id="chatIn" enterkeyhint="send" placeholder="Pose ta question…" aria-label="Question"><button type="submit" aria-label="Envoyer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></form>
     </div>
   </section>
 
   <section class="view scroll" id="vProfil" hidden>
     <div class="wrap">
       <div class="hrow"><h1 class="title">Profil</h1><button class="qbtn" data-help="Profil" aria-label="Comment ça marche ?">?</button></div>
-      <div class="card" id="acctCard"></div>
-      <div class="card" id="adminCard" hidden></div>
-      <div class="weeknav"><button id="wPrev" aria-label="Semaine précédente">‹</button><b id="wLbl"></b><button id="wNext" aria-label="Semaine suivante">›</button></div>
-      <div class="days" id="days"></div>
-      <div class="card" id="dayCard"></div>
-      <div class="card" id="weekCard"></div>
-      <div class="card" id="monthCard"></div>
-      <div class="card" id="quizCard" hidden></div>
-      <details class="card fold"><summary>Planning de la semaine</summary>
-        <textarea class="inp" id="planTxt" placeholder="Semaine 48&#10;Lundi : 6h00-13h30&#10;Mardi : repos"></textarea>
-        <button class="btn" id="planRead">Lire le planning</button>
-        <div id="planOut"></div>
-      </details>
-      <div class="card"><div class="lbl">Paramètres</div><div class="hrow"><label for="nightT"><b>Mode nuit</b></label><label class="switch"><input type="checkbox" id="nightT"><span></span></label></div><div class="hrow"><span><b>Application</b> <span class="small" id="instTxt"></span></span><button class="btn primary" id="installBtn" style="padding:9px 14px;flex:none">Télécharger</button></div></div>
-      <details class="card fold" id="setFold" hidden><summary>Réglages (admin)</summary><div class="setgrid" id="setgrid"></div></details>
-      <details class="card fold"><summary>Repères du plan</summary>
-        <button class="btn primary" id="poiAdd">Ajouter un repère sur le plan</button>
-        <ul class="list" id="poiList"></ul>
-        <div class="btnrow"><button class="btn" id="poiCopy">Copier la liste</button><button class="btn" id="poiImportBtn">Importer</button></div>
-        <div id="poiImport" hidden class="field"><textarea class="inp" id="poiImportTxt" placeholder="Colle ici une liste copiée"></textarea><button class="btn primary" id="poiImportGo">Importer</button></div>
-        <p class="note" id="poiMsg"></p>
-      </details>
+      <div class="seg ptabs" id="ptabs"><button data-pt="jour" aria-pressed="true">Journée</button><button data-pt="bilan" aria-pressed="false">Bilan</button><button data-pt="planning" aria-pressed="false">Planning</button><button data-pt="reglages" aria-pressed="false">Réglages</button><button data-pt="admin" aria-pressed="false" hidden>Admin</button></div>
+      <div data-pp="jour">
+        <div class="weeknav"><button id="wPrev" aria-label="Semaine précédente">‹</button><b id="wLbl"></b><button id="wNext" aria-label="Semaine suivante">›</button></div>
+        <div class="days" id="days"></div>
+        <div class="card" id="dayCard"></div>
+      </div>
+      <div data-pp="bilan" hidden>
+        <div class="card" id="weekCard"></div>
+        <div class="card" id="monthCard"></div>
+        <div class="card" id="quizCard" hidden></div>
+      </div>
+      <div data-pp="planning" hidden>
+        <div class="card" id="shiftCard"></div>
+        <details class="card fold"><summary>Horaires des postes</summary><div class="setgrid" id="shiftSet"></div></details>
+        <details class="card fold"><summary>Coller un planning</summary>
+          <textarea class="inp" id="planTxt" placeholder="Semaine 48&#10;Lundi : 6h00-13h30&#10;Mardi : repos"></textarea>
+          <button class="btn" id="planRead">Lire le planning</button>
+          <div id="planOut"></div>
+        </details>
+      </div>
+      <div data-pp="reglages" hidden>
+        <div class="card" id="acctCard"></div>
+        <div class="card"><div class="lbl">Paramètres</div>
+          <div class="hrow"><b>Affichage</b><div class="seg seg3" id="themeSeg"><button data-th="light">Clair</button><button data-th="confort">Confort</button><button data-th="dark">Nuit</button></div></div>
+          <div class="hrow"><label for="recapT"><b>Ouvrir sur le Récap</b></label><label class="switch"><input type="checkbox" id="recapT"><span></span></label></div>
+          <div class="hrow"><label for="pauseT"><b>Rappel de pause</b></label><label class="switch"><input type="checkbox" id="pauseT"><span></span></label></div>
+          <div class="hrow"><label for="micT"><b>Micro mains libres</b> <span class="small">« Assistant… »</span></label><label class="switch"><input type="checkbox" id="micT"><span></span></label></div>
+          <div class="hrow"><span><b>Application</b> <span class="small" id="instTxt"></span></span><button class="btn primary" id="installBtn" style="padding:9px 14px;flex:none">Télécharger</button></div>
+          <button class="linkbtn" id="tourAgain" style="align-self:flex-start">Revoir la visite guidée</button>
+        </div>
+        <details class="card fold"><summary>Repères du plan</summary>
+          <button class="btn primary" id="poiAdd">Ajouter un repère sur le plan</button>
+          <ul class="list" id="poiList"></ul>
+          <div class="btnrow"><button class="btn" id="poiCopy">Copier la liste</button><button class="btn" id="poiImportBtn">Importer</button></div>
+          <div id="poiImport" hidden class="field"><textarea class="inp" id="poiImportTxt" placeholder="Colle ici une liste copiée"></textarea><button class="btn primary" id="poiImportGo">Importer</button></div>
+          <p class="note" id="poiMsg"></p>
+        </details>
+      </div>
+      <div data-pp="admin" hidden>
+        <div class="card" id="adminCard" hidden></div>
+        <details class="card fold" id="setFold" hidden><summary>Réglages communs (quotas, prime)</summary><div class="setgrid" id="setgrid"></div></details>
+      </div>
     </div>
   </section>
 </main>
 <nav class="tabbar" role="tablist">
   <button role="tab" data-v="Prod" aria-selected="true"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg></span>Prod</button>
   <button role="tab" data-v="Plan" aria-selected="false"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg></span>Plan</button>
+  <button role="tab" data-v="Recap" aria-selected="false" class="tcenter"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>Récap</button>
   <button role="tab" data-v="Aide" aria-selected="false"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></svg></span>Aide</button>
   <button role="tab" data-v="Profil" aria-selected="false"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>Profil</button>
 </nav>
 </div>
 
-<script src="js/logique.js?v=202612150956"></script>
-<script src="js/app.js?v=202612150956"></script>
+<script src="js/logique.js?v=202612171318"></script>
+<script src="js/app.js?v=202612171318"></script>
 
 <div id="updToast" hidden style="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:600;font-size:14px;z-index:50;box-shadow:var(--shadow)">Appli mise à jour</div>
 <script>
 /* Mises à jour automatiques : à l'ouverture et à chaque retour sur l'appli, on vérifie version.json.
    Si une nouvelle version existe, le service worker l'installe et la page se recharge (le chrono et les données sont conservés). */
-(()=>{const APP_VERSION='202612150956';if(!('serviceWorker' in navigator))return;
+(()=>{const APP_VERSION='202612171318';if(!('serviceWorker' in navigator))return;
   let reloading=false;const hadCtrl=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloading||!hadCtrl)return;reloading=true;try{sessionStorage.setItem('gp_upd','1')}catch(e){}location.reload()});
   try{if(sessionStorage.getItem('gp_upd')){sessionStorage.removeItem('gp_upd');const t=document.getElementById('updToast');t.hidden=false;setTimeout(()=>t.hidden=true,3000)}}catch(e){}

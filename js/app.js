@@ -5,9 +5,15 @@ const store={get(k,d){try{const v=localStorage.getItem('gp2_'+k);return v?JSON.p
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const strip=GP.strip;
 const CELL_M=1, SPEED=1.1;
+// Préférences personnelles synchronisées avec le compte : date de création, onglet de départ, rappel de pause,
+// micro mains libres, visite guidée faite, horaires des postes (matin / nuit).
+const SHIFT0={Matin:{start:'05:00',end:'12:00',pause:'08:30',pmin:30},Nuit:{start:'21:00',end:'04:00',pause:'00:30',pmin:30}};
+let PROF=Object.assign({created:Date.now(),recap:null,pauseRem:true,mic:false,tour:false},store.get('prof',{}));PROF.shifts=Object.assign({},SHIFT0,PROF.shifts||{});
+const saveProf=()=>{store.set('prof',PROF);if(window.acct)acct.dirty()};
+try{localStorage.removeItem('gp2_chat')}catch(e){}
 
 let curView='Prod',needFit=true;
-function show(v){curView=v;document.querySelectorAll('nav.tabbar button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===v));for(const k of['Prod','Plan','Aide','Profil'])$('#v'+k).hidden=k!==v;if(v==='Aide')chatOpen();if(v==='Plan')requestAnimationFrame(()=>{resize();if(needFit&&base&&vw){needFit=false;if(state.route)fitCells(state.route.cells,[state.from,state.to]);else fitAll()}});if(v==='Prod')renderProd();if(v==='Profil')renderProfil();store.set('tab3',v)}
+function show(v){if(!$('#v'+v))v='Prod';curView=v;document.querySelectorAll('nav.tabbar button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===v));for(const k of['Prod','Plan','Recap','Aide','Profil'])$('#v'+k).hidden=k!==v;if(v==='Aide')chatOpen();if(v==='Plan'){if(geo.calib.length>=2&&geo.watch==null)geo.locate(true);requestAnimationFrame(()=>{resize();if(needFit&&base&&vw){needFit=false;if(state.route)fitCells(state.route.cells,[state.from,state.to]);else focusMe()}})}if(v==='Prod')renderProd();if(v==='Recap')renderRecap();if(v==='Profil')renderProfil();store.set('tab3',v)}
 document.querySelectorAll('nav.tabbar button').forEach(b=>b.onclick=()=>show(b.dataset.v));
 
 let W,H,G,REACH,LOCS=[],LOC_AT,AISLES=new Map(),ZONES=new Map(),QUAIS=[],START0;
@@ -52,9 +58,10 @@ const T={
   quai:q=>({kind:'quai',label:'Quai '+q.id,sub:'Quai de chargement',x:q.x,y:q.y,ref:q.id}),
   poi:p=>({kind:'poi',label:p.name,sub:p.sub||POI_TYPES[p.type]||'Repère',x:p.x,y:p.y,ref:p.id}),
   start:()=>({kind:'start',label:'Zone de départ préparation',sub:'Point de départ',x:START0[0],y:START0[1]}),
-  cell:(x,y,label)=>({kind:'cell',label:label||'Point choisi sur le plan',sub:'',x,y})
+  cell:(x,y,label)=>({kind:'cell',label:label||'Point choisi sur le plan',sub:'',x,y}),
+  near:type=>({kind:'near',near:type,label:POI_TYPES[type]+(type==='depalettiseur'?' le plus proche':' la plus proche'),sub:'Depuis ta position'})
 };
-const BADGE={loc:'Empl.',aisle:'Allée',quai:'Quai',poi:'Repère',cell:'Point',start:'Départ'};
+const BADGE={near:'Proche',loc:'Empl.',aisle:'Allée',quai:'Quai',poi:'Repère',cell:'Point',start:'Départ'};
 function search(qRaw,max=8){
   const q=strip(qRaw.trim());if(!q)return[];const res=[];const qn=q.replace(/[^A-Z0-9]/g,'');
   if(/^DEP(?!AL)/.test(q)||q.startsWith('ZONE DE D'))res.push(T.start());
@@ -88,10 +95,12 @@ const sx=x=>(x-view.x)*view.s, sy=y=>(y-view.y)*view.s;
 function render(){raf=0;if(!base)return;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=colors.bg;ctx.fillRect(0,0,vw,vh);
   ctx.imageSmoothingEnabled=false;ctx.drawImage(base,sx(0),sy(0),W*view.s,H*view.s);const s=view.s;
   ctx.textAlign='center';ctx.textBaseline='middle';
+  drawZones(s);
   drawClosed(s);
   if(s>=2.5)drawArrows(s);
   if(s<5){ctx.font=`700 ${Math.max(18,s*9)}px "IBM Plex Sans",sans-serif`;for(const[z,o]of ZONES){const x=sx(o.sx/o.n+.5),y=sy(o.sy/o.n+.5);ctx.lineWidth=4;ctx.strokeStyle=colors.floor;ctx.strokeText(z,x,y);ctx.fillStyle=colors.fg;ctx.fillText(z,x,y)}}
-  else{ctx.font=`700 ${Math.min(16,s*1.6)}px "IBM Plex Sans",sans-serif`;for(const a of AISLES.values()){const x=sx((a.minx+a.maxx)/2+.5),y=sy(a.maxy+1.6);if(x<-40||x>vw+40||y<-20||y>vh+20)continue;ctx.lineWidth=3;ctx.strokeStyle=colors.floor;ctx.strokeText(a.id,x,y);ctx.fillStyle=colors.fg;ctx.fillText(a.id,x,y)}}
+  if(s>=3.5){ctx.font=`700 ${Math.min(15,Math.max(10,s*1.3))}px "IBM Plex Sans",sans-serif`;for(const a of AISLES.values()){const v=a.maxy-a.miny>=a.maxx-a.minx,ends=v?[[(a.minx+a.maxx)/2+.5,a.miny-.9],[(a.minx+a.maxx)/2+.5,a.maxy+1.9]]:[[a.minx-1.6,(a.miny+a.maxy)/2+.5],[a.maxx+2.6,(a.miny+a.maxy)/2+.5]];const lb=s>=5?a.id:a.id.split('-')[1];
+    for(const[ex,ey]of ends){const x=sx(ex),y=sy(ey);if(x<-40||x>vw+40||y<-20||y>vh+20)continue;ctx.lineWidth=3;ctx.strokeStyle=colors.floor;ctx.strokeText(lb,x,y);ctx.fillStyle=colors.fg;ctx.fillText(lb,x,y)}}}
   if(s>=16){ctx.font=`600 ${Math.min(11,s*.38)}px "IBM Plex Mono",monospace`;ctx.fillStyle=colors.fg;const x0=Math.max(0,Math.floor(view.x)),y0=Math.max(0,Math.floor(view.y)),x1=Math.min(W,Math.ceil(view.x+vw/s)),y1=Math.min(H,Math.ceil(view.y+vh/s));
     for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const li=LOC_AT[y*W+x];if(li>=0)ctx.fillText(LOCS[li].pos,sx(x+.5),sy(y+.5))}}
   if(s>=7){ctx.font=`700 ${Math.min(12,s*.5)}px "IBM Plex Sans",sans-serif`;ctx.fillStyle=colors.quai;for(const q of QUAIS){const x=sx(q.x+.5),y=sy(q.y+.5);if(x<-20||x>vw+20||y<-20||y>vh+20)continue;ctx.fillText(q.id,x+(q.x>=W-2?-s*1.6:0),y+(q.x>=W-2?0:(q.y>100?s*1.2:-s*1.2)))}}
@@ -101,12 +110,18 @@ function render(){raf=0;if(!base)return;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fi
   const paths=tour?tour.legs.map((l,i)=>({cells:l.cells,dim:i!==tour.cur})):(state.route?[{cells:state.route.cells}]:[]);
   for(const p of paths){if(p.cells.length<2)continue;const pts=simplify(p.cells);ctx.lineJoin='round';ctx.lineCap='round';ctx.beginPath();pts.forEach((c,k)=>{const x=sx(c%W+.5),y=sy(((c/W)|0)+.5);k?ctx.lineTo(x,y):ctx.moveTo(x,y)});
     ctx.globalAlpha=p.dim?.3:1;ctx.strokeStyle=colors['route-case'];ctx.lineWidth=Math.max(5,s*.9)+3;ctx.stroke();ctx.strokeStyle=colors.route;ctx.lineWidth=Math.max(4,s*.9);ctx.stroke();ctx.globalAlpha=1}
-  if(state.sel){ctx.strokeStyle=colors.sel;ctx.lineWidth=3;const r=Math.max(9,s*1.2);ctx.strokeRect(sx(state.sel.x+.5)-r,sy(state.sel.y+.5)-r,2*r,2*r)}
+  // Case sélectionnée : exactement la taille d'un emplacement
+  if(state.sel){const z=Math.max(s,5),X=sx(state.sel.x+.5)-z/2,Y=sy(state.sel.y+.5)-z/2;ctx.save();ctx.globalAlpha=.35;ctx.fillStyle=colors.sel;ctx.fillRect(X,Y,z,z);ctx.globalAlpha=1;ctx.strokeStyle=colors.sel;ctx.lineWidth=2;ctx.strokeRect(X,Y,z,z);ctx.restore()}
   if(tour){tour.stops.forEach((st,i)=>numPin(st.t.x,st.t.y,i+1,st.done,i===tour.cur));if(tour.end)pin(tour.end.x,tour.end.y,colors.bad,'F')}
   else if(state.to)pin(state.to.x,state.to.y,colors.bad,'');
   const f=tour?tour.from:state.from;if(f){const x=sx(f.x+.5),y=sy(f.y+.5);ctx.beginPath();ctx.arc(x,y,9,0,7);ctx.fillStyle=colors.panel;ctx.fill();ctx.lineWidth=4;ctx.strokeStyle=colors.route;ctx.stroke()}
   if(geo.pos){const x=sx(geo.pos.x+.5),y=sy(geo.pos.y+.5);ctx.beginPath();ctx.arc(x,y,Math.max(10,geo.pos.acc*s),0,7);ctx.globalAlpha=.15;ctx.fillStyle=colors.me;ctx.fill();ctx.globalAlpha=1;ctx.beginPath();ctx.arc(x,y,7,0,7);ctx.fillStyle=colors.me;ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#fff';ctx.stroke()}
 }
+/* Bâtiments : léger fond de couleur différent pour chacun, et nom du bâtiment dans le coin */
+const ZTINT=['#2457c5','#1e7a45','#a86a00','#7a3fb8','#b8322a','#0f7c8a','#6b6f20','#9a4a7a'];let ZBOX=null;
+function drawZones(s){if(!ZBOX){ZBOX=[];let i=0;for(const z of ZONES.keys()){let x0=1e9,y0=1e9,x1=-1,y1=-1;for(const a of AISLES.values())if(a.id[0]===z){x0=Math.min(x0,a.minx);y0=Math.min(y0,a.miny);x1=Math.max(x1,a.maxx);y1=Math.max(y1,a.maxy)}if(x1>=0)ZBOX.push({z,x0:x0-1,y0:y0-1,x1:x1+1,y1:y1+1,c:ZTINT[i++%ZTINT.length]})}}
+  ctx.save();for(const b of ZBOX){const X=sx(b.x0),Y=sy(b.y0),Wd=(b.x1-b.x0+1)*s,Hd=(b.y1-b.y0+1)*s;if(X>vw||Y>vh||X+Wd<0||Y+Hd<0)continue;ctx.globalAlpha=.07;ctx.fillStyle=b.c;ctx.fillRect(X,Y,Wd,Hd);ctx.globalAlpha=.35;ctx.strokeStyle=b.c;ctx.lineWidth=1.5;ctx.strokeRect(X,Y,Wd,Hd);
+    if(s>=5){ctx.globalAlpha=1;const t='Bât. '+b.z;ctx.font='700 12px "IBM Plex Sans",sans-serif';const w=ctx.measureText(t).width+12,tx=Math.max(X+4,4),ty=Math.max(Y+4,4);ctx.fillStyle=b.c;ctx.fillRect(tx,ty,w,20);ctx.fillStyle='#fff';ctx.textAlign='left';ctx.fillText(t,tx+6,ty+10.5);ctx.textAlign='center'}}ctx.restore()}
 /* Flèches de sens de circulation, régulièrement espacées dans le couloir de chaque allée */
 function drawArrows(s){const sz=Math.min(10,Math.max(4,s*.9)),step=Math.max(8,Math.round(60/s));ctx.save();ctx.fillStyle=colors.muted;ctx.globalAlpha=.75;
   for(const a of AISLES.values()){if(!a.dir||a.st==='fermee')continue;const v=a.dir<=2,sg=a.dir===1||a.dir===3?1:-1;const cx=(a.minx+a.maxx+1)/2,cy=(a.miny+a.maxy+1)/2;
@@ -128,7 +143,9 @@ function safeArea(){const c0=cv.getBoundingClientRect().top;const top=$('#search
 function fit(x0,y0,x1,y1,maxS=12){const{top,bot}=safeArea();const pad=24,avH=Math.max(80,vh-top-bot),w=x1-x0+1,h=y1-y0+1;view.s=Math.min(maxS,Math.max(.8,Math.min((vw-pad*2)/w,(avH-pad)/h)));view.x=(x0+x1+1)/2-vw/view.s/2;view.y=(y0+y1+1)/2-(top+avH/2)/view.s;draw()}
 const fitAll=()=>fit(0,0,W-1,H-1,20);
 function fitCells(cells,extra=[]){let x0=1e9,y0=1e9,x1=-1,y1=-1;const add=(x,y)=>{x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)};cells.forEach(c=>add(c%W,(c/W)|0));extra.forEach(t=>t&&add(t.x,t.y));if(x1>=0)fit(x0,y0,x1,y1,10)}
-$('#zin').onclick=()=>zoomAt(1.6,vw/2,vh/2);$('#zout').onclick=()=>zoomAt(1/1.6,vw/2,vh/2);$('#zfit').onclick=fitAll;
+$('#zfit').onclick=fitAll;
+// Vue de départ : centrée sur ma position (GPS, sinon mon point de départ) plutôt que sur tout l'entrepôt
+function focusMe(){const p=geo.pos||state.from;if(p){const R=13;fit(p.x-R,p.y-R,p.x+R,p.y+R,12)}else fitAll()}
 cv.addEventListener('wheel',e=>{e.preventDefault();const r=cv.getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
 const ptrs=new Map();let drag=null,moved=0,pinch=null;
 cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});if(ptrs.size===1){moved=0;drag={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y}}if(ptrs.size===2){const[a,b]=[...ptrs.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),s:view.s};moved=99}$('#to').blur()});
@@ -146,11 +163,11 @@ function onMapTap(x,y){if(x<0||y<0||x>=W||y>=H)return;
   if(state.pick==='from'){const t=targetAt(x,y)||T.cell(x,y);state.pick=null;setHint('');state.sheet=null;setFrom(t,true);return}
   if(state.pick==='poi'){state.pick=null;setHint('');openPoiSheet(x,y);return}
   if(state.pick==='pmove'){state.pick=null;setHint('');Object.assign(PE,{x,y});state.sel={x,y};state.sheet='pedit';renderSheet();draw();return}
-  if(state.pick==='rep'){state.pick=null;setHint('');repDraft.at=targetAt(x,y)||T.cell(x,y,nearLabel(x,y));state.sel=repDraft.at;state.sheet='repNew';renderSheet();draw();return}
+  if(state.pick==='rep'){state.pick=null;setHint('');repDraft.at=targetAt(x,y)||T.cell(x,y,nearLabel(x,y));if(repDraft.type){repSend();return}state.sel=repDraft.at;state.sheet='repNew';renderSheet();draw();return}
   if(tour)return;
-  const rp=repAt(x,y);if(rp){state.repSel=rp.id;state.sel=null;state.sheet='rep';renderSheet();draw();return}
+  const rp=repAt(x,y);if(rp){if(rp.mine){repCancel(rp);return}state.repSel=rp.id;state.sel=null;state.sheet='rep';renderSheet();draw();return}
   const t=targetAt(x,y);state.sel=t;state.sheet=t?'sel':null;renderSheet();draw()}
-function targetAt(x,y){for(let r=0;r<=1;r++)for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const a=x+dx,b=y+dy;if(a<0||b<0||a>=W||b>=H)continue;const li=LOC_AT[b*W+a];if(li>=0)return T.loc(LOCS[li]);const p=POIS.find(p=>p.x===a&&p.y===b)||PRINTERS.find(p=>Math.abs(p.x-a)<=1&&Math.abs(p.y-b)<=1);if(p)return T.poi(p);const q=QUAIS.find(q=>q.x===a&&q.y===b);if(q)return T.quai(q)}return null}
+function targetAt(x,y){if(x>=0&&y>=0&&x<W&&y<H&&LOC_AT[y*W+x]>=0)return T.loc(LOCS[LOC_AT[y*W+x]]);for(let r=0;r<=1;r++)for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const a=x+dx,b=y+dy;if(a<0||b<0||a>=W||b>=H)continue;const p=POIS.find(p=>p.x===a&&p.y===b)||PRINTERS.find(p=>Math.abs(p.x-a)<=1&&Math.abs(p.y-b)<=1);if(p)return T.poi(p);const q=QUAIS.find(q=>q.x===a&&q.y===b);if(q)return T.quai(q)}return null}
 function setFrom(t,byUser){state.from=t;$('#fromLbl').textContent=t.label;store.set('from',{kind:t.kind,ref:t.ref,x:t.x,y:t.y,label:t.label});if(byUser)geo.onManual(t);computeRoute()}
 function setTo(t){state.to=t;$('#to').value=t?t.label:'';state.sel=null;state.sheet=null;computeRoute(true)}
 function computeRoute(fitIt){state.route=null;if(state.from&&state.to&&!tour)state.route=route(state.from,state.to);routeAlert();renderSheet();if(fitIt&&state.route)requestAnimationFrame(()=>fitCells(state.route.cells,[state.from,state.to]));draw()}
@@ -193,18 +210,18 @@ function wireSheet(){const on=(id,f)=>{const b=document.getElementById(id);if(b)
   if($('#poiType')){const sync=()=>{if(!$('#poiName').dataset.t)$('#poiName').value=POI_TYPES[$('#poiType').value]};sync();$('#poiType').onchange=sync;$('#poiName').oninput=()=>$('#poiName').dataset.t=1}
 }
 
-function auto(inp,list,onPick){let items=[],idx=-1;
+function auto(inp,list,onPick,empty){let items=[],idx=-1;
   const showL=()=>{list.innerHTML=items.map((t,i)=>`<li data-i="${i}" aria-selected="${i===idx}"><span class="badge ${t.kind}">${BADGE[t.kind]}</span><span style="min-width:0"><span class="code">${esc(t.label)}</span><br><span class="small">${esc(t.sub||'')}</span></span></li>`).join('');list.hidden=!items.length};
   inp.addEventListener('input',()=>{items=search(inp.value);idx=items.length?0:-1;showL()});
-  inp.addEventListener('focus',()=>{if(inp.value){inp.select();items=search(inp.value);idx=0;showL()}});
+  inp.addEventListener('focus',()=>{if(inp.value){inp.select();items=search(inp.value);idx=0;showL()}else if(empty){items=empty();idx=-1;showL()}});
   inp.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){idx=Math.min(items.length-1,idx+1);showL();e.preventDefault()}else if(e.key==='ArrowUp'){idx=Math.max(0,idx-1);showL();e.preventDefault()}else if(e.key==='Enter'){if(items[idx])pick(items[idx]);e.preventDefault()}else if(e.key==='Escape')list.hidden=true});
   inp.addEventListener('blur',()=>setTimeout(()=>list.hidden=true,180));
   list.addEventListener('pointerdown',e=>{const li=e.target.closest('li');if(li){e.preventDefault();pick(items[+li.dataset.i])}});
   function pick(t){list.hidden=true;inp.blur();onPick(t)}}
-auto($('#to'),$('#toRes'),t=>{tour=null;setTo(t)});
+auto($('#to'),$('#toRes'),t=>{if(t.kind==='near')return goNearest(t.near);tour=null;setTo(t)},()=>['imprimante','filmeuse','depalettiseur'].map(T.near));
 /* Aller à l'imprimante / la filmeuse la plus proche (distance réelle à pied depuis le départ) */
 function nearest(type){const all=PRINTERS.filter(p=>p.type===type).concat(POIS.filter(p=>p.type===type));const c=all.filter(p=>!hsNear(p,type));if(!c.length&&all.length)return null;if(!c.length)return null;const src=cellOf(state.from||T.start());if(src<0)return null;const{dist}=dijkstra(src,null);let best=null,bd=Infinity;for(const p of c){const t=T.poi(p);for(const g of goalsOf(t))if(dist[g]<bd){bd=dist[g];best=t}}return best}
-document.querySelectorAll('[data-near]').forEach(b=>b.onclick=()=>{const type=b.dataset.near;const t=nearest(type);if(!t){state.to=null;state.sheet='msg';state.msg=type==='filmeuse'?'Aucune filmeuse sur le plan pour l\'instant. Ajoute-la dans Profil › Repères du plan.':'Aucune imprimante trouvée.';renderSheet();return}tour=null;setTo(t)});
+function goNearest(type){const t=nearest(type);if(!t){state.to=null;state.sheet='msg';state.msg='Aucun(e) '+POI_TYPES[type].toLowerCase()+' disponible sur le plan.';renderSheet();return}tour=null;setTo(t)}
 $('#whereBtn').onclick=()=>{state.sheet='where';renderSheet();setTimeout(()=>{const w=$('#whereIn');if(w)w.focus()},60)};
 
 /* Géolocalisation : le GPS donne latitude/longitude. Pour la placer sur le plan, l'appli apprend
@@ -213,13 +230,13 @@ $('#whereBtn').onclick=()=>{state.sheet='where';renderSheet();setTimeout(()=>{co
 const geo={pos:null,last:null,watch:null,calib:store.get('calib',[]),msg:'',model:null,
   status(){if(this.msg)return this.msg;return this.calib.length>=2?'GPS calé sur le plan ('+this.calib.length+' points).':'Tape l\'emplacement devant toi.'},
   setMsg(m){this.msg=m;const e=$('#whereMsg');if(e)e.textContent=m},
-  locate(){if(!navigator.geolocation){this.setMsg('Le GPS n\'est pas disponible sur cet appareil. Tape l\'emplacement devant toi.');return}
+  locate(quiet){if(!navigator.geolocation){if(quiet)return;this.setMsg('Le GPS n\'est pas disponible sur cet appareil. Tape l\'emplacement devant toi.');return}
     this.setMsg('Recherche du signal GPS…');$('#locBtn').classList.add('on');
     if(this.watch==null)try{this.watch=navigator.geolocation.watchPosition(p=>this.onPos(p),e=>this.onErr(e),{enableHighAccuracy:true,maximumAge:3000,timeout:15000})}catch(e){this.onErr(e)}},
   stop(){try{if(this.watch!=null)navigator.geolocation.clearWatch(this.watch)}catch(e){}this.watch=null;this.pos=null;$('#locBtn').classList.remove('on');draw()},
   onErr(e){this.stop();this.setMsg(e&&e.code===1?'Position refusée sur cette page. Tape l\'emplacement devant toi.':'Pas de signal GPS ici (fréquent en intérieur). Tape l\'emplacement devant toi.')},
   onPos(p){this.last={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,t:Date.now()};const xy=this.toPlan(this.last);
-    if(xy){this.pos={x:xy[0],y:xy[1],acc:this.last.acc};this.setMsg('Position GPS à ±'+Math.round(this.last.acc)+' m.');const c=goalsAround(Math.round(xy[0]),Math.round(xy[1]));if(c.size&&!state.pick){const j=[...c][0];state.from=T.cell(j%W,(j/W)|0,'Ma position GPS');$('#fromLbl').textContent='Ma position GPS (±'+Math.round(this.last.acc)+' m)';if(!tour)computeRoute()}draw()}
+    if(xy){this.pos={x:xy[0],y:xy[1],acc:this.last.acc};this.setMsg('Position GPS à ±'+Math.round(this.last.acc)+' m.');if(!this.centered&&curView==='Plan'&&!state.to&&!tour){this.centered=true;requestAnimationFrame(focusMe)}const c=goalsAround(Math.round(xy[0]),Math.round(xy[1]));if(c.size&&!state.pick){const j=[...c][0];state.from=T.cell(j%W,(j/W)|0,'Ma position GPS');$('#fromLbl').textContent='Ma position GPS (±'+Math.round(this.last.acc)+' m)';if(!tour)computeRoute()}draw()}
     else this.setMsg('GPS reçu (±'+Math.round(this.last.acc)+' m) mais pas encore calé sur le plan. Indique où tu es pour le caler.')},
   onManual(t){if(!this.last||Date.now()-this.last.t>20000||this.last.acc>30)return;this.calib=this.calib.filter(c=>Math.hypot(c.x-t.x,c.y-t.y)>8);this.calib.push({lat:this.last.lat,lon:this.last.lon,x:t.x,y:t.y});this.calib=this.calib.slice(-12);store.set('calib',this.calib);this.model=null},
   fitModel(){const c=this.calib;if(c.length<2)return null;const lat0=c[0].lat,lon0=c[0].lon,k=Math.cos(lat0*Math.PI/180);
@@ -249,7 +266,7 @@ $('#poiImportGo').onclick=()=>{try{const a=JSON.parse($('#poiImportTxt').value);
 const FM=[['hyper','Hyper'],['market','Market'],['proxi','Proxi'],['carton','Carton'],['cash','Cash']];
 const DJ=['Lun','Mar','Mer','Jeu','Ven','Sam'];
 let S=store.get('quota',null)||{set:{h:7,d:5,pause:30,prime:131.59,rate:{hyper:135,market:111,proxi:85,carton:20,cash:110}},data:{},hrs:{},plan:{},fmt:'hyper'};
-S.hrs=S.hrs||{};S.plan=S.plan||{};S.data=S.data||{};S.fmt=S.fmt||'hyper';
+S.hrs=S.hrs||{};S.plan=S.plan||{};S.ot=S.ot||{};S.data=S.data||{};S.fmt=S.fmt||'hyper';
 let TM=store.get('timer',null);
 // Quiz (score synchronisé avec le compte), FAQ et annonces des administrateurs (récupérées avec les signalements)
 let QZ=store.get('quiz2',null)||{byId:{},at:0};
@@ -264,7 +281,7 @@ let FAQL=store.get('faq',[]),ANNL=store.get('ann',[]),ANNREAD=store.get('annlu',
 const saveS=()=>{store.set('quota',S);if(window.acct)acct.dirty()},saveT=()=>store.set('timer',TM);
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const monday=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-((x.getDay()+6)%7));return x};
-const todayK=()=>iso(new Date());
+const todayK=()=>workDayK();
 const f2=x=>x.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const f0=x=>Math.round(x).toLocaleString('fr-FR');
 const fd=m=>{m=Math.max(1,Math.round(m));if(m<60)return m+' min';const h=Math.floor(m/60),r=m%60;return r?h+' h '+String(r).padStart(2,'0'):h+' h'};
@@ -310,9 +327,9 @@ function renderTimer(){const box=$('#timerBox');$('#prodStart').hidden=!!TM;if(!
 function wake(on){try{if(on&&!WL&&navigator.wakeLock)navigator.wakeLock.request('screen').then(x=>{WL=x;x.addEventListener('release',()=>WL=null)}).catch(()=>{});else if(!on&&WL){WL.release();WL=null}}catch(e){}}
 function beep(){try{navigator.vibrate&&navigator.vibrate([300,150,300,150,300])}catch(e){}try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.connect(g);g.connect(AC.destination);o.frequency.value=880;g.gain.value=.2;o.start();o.stop(AC.currentTime+.6)}catch(e){}}
 setInterval(()=>{if(!TM)return;const l=tLeft();if(TM.up){const e=$('#tm');if(e)e.textContent=fc(l);return}if(l<=0&&TM.run&&!TM.beeped){TM.beeped=true;saveT();beep();if(curView==='Prod')renderTimer()}const e=$('#tm');if(e){e.textContent=fc(l);e.classList.toggle('over',l<=0);$('#tl').textContent=l<=0?'Temps dépassé':TM.run?'Temps restant':'En pause'}},1000);
-function renderProd(){renderTypes();planned();renderTimer();const k=todayK(),c=calc(k),hd=dh(k),pct=c.h/hd;
-  $('#daySum').innerHTML=`<div class="row"><span class="lbl">Aujourd'hui</span><span class="small">${c.e.length} mission${c.e.length>1?'s':''} · ${f0(c.c)} colis</span></div><div class="row"><b>${Math.round(pct*100)} %</b><span class="small">${f2(c.h)} h sur ${f2(hd)} h</span></div><div class="bar${pct>=1?' ok':''}"><i style="width:${Math.min(100,pct*100)}%"></i></div>`}
-$('#daySum').onclick=()=>{wk=monday(new Date());sel=Math.min(5,(new Date().getDay()+6)%7);show('Profil')};
+function renderProd(){renderTypes();planned();renderTimer();const q=quotaNow(),c=q.c,pct=q.main;
+  $('#daySum').innerHTML=`<div class="row"><span class="lbl">Aujourd'hui</span><span class="small">${c.e.length} mission${c.e.length>1?'s':''} · ${f0(c.c)} colis</span></div><div class="row"><b>${Math.round(pct*100)} %</b><span class="small">${q.txt}</span></div><div class="bar${pct>=1?' ok':''}"><i style="width:${Math.min(100,pct*100)}%"></i></div>`}
+$('#daySum').onclick=()=>{wk=monday(new Date(todayK()+'T12:00:00'));sel=Math.min(5,(new Date(todayK()+'T12:00:00').getDay()+6)%7);PT='jour';show('Profil')};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&TM){wake(TM.run);renderTimer()}});
 
 /* --- Onglet Profil --- */
@@ -329,7 +346,7 @@ function renderProfil(){
   const k=days[sel].k,c=calcs[sel],hd=dh(k),pct=c.h/hd,rem=Math.max(0,hd-c.h);
   $('#dayCard').innerHTML=`<div class="lbl">Journée</div>
     <div class="hrow"><label for="hj">Heures travaillées ce jour</label><input class="inp" id="hj" type="number" step="0.25" inputmode="decimal" value="${hd}"></div>
-    ${S.plan[k]?`<div class="small">Planning : ${esc(S.plan[k])}</div>`:''}
+    ${S.plan[k]?`<div class="small">Planning : ${esc(S.plan[k])}${S.ot[k]?' + '+f2(S.ot[k])+' h sup.':''}</div>`:''}
     <div class="kpis"><div class="kpi"><b>${f0(c.c)}</b><span>colis</span></div><div class="kpi"><b>${f2(c.h)} h</b><span>heures éq.</span></div><div class="kpi"><b>${Math.round(pct*100)} %</b><span>objectif</span></div></div>
     <div class="bar${pct>=1?' ok':''}"><i style="width:${Math.min(100,pct*100)}%"></i></div>
     <div class="small">${pct>=1?'Quota de la journée atteint.':'Reste '+f2(rem)+' h sur '+f2(hd)+' h'}</div>
@@ -349,7 +366,7 @@ function renderProfil(){
   $('#monthCard').innerHTML=`<div class="lbl">Mois de ${mn}</div><div class="kpis"><div class="kpi"><b>${Math.round(mavg*100)} %</b><span>rendement</span></div><div class="kpi"><b>${ms.n}</b><span>jours</span></div><div class="kpi"><b>${mg>=0?'+':''}${f2(mg)} h</b><span>écart à 100 %</span></div></div>
     <p class="note">${f2(ms.W)} h travaillées${ms.OT>0?' (dont '+f2(ms.OT)+' h sup.)':''}</p>
     ${ms.n?`<div><span class="pill${mavg>=1?' ok':''}">${mavg>=1?'Au standard pour l\'instant : prime de '+f2(S.set.prime||0)+' €':'Sous le standard pour l\'instant ('+Math.round(mavg*100)+' %)'}</span></div>`:''}`;
-  $('#setFold').hidden=!isAdmin();if(isAdmin())renderSettings();renderAdmin();renderQuizCard();
+  $('#setFold').hidden=!isAdmin();if(isAdmin())renderSettings();renderAdmin();renderQuizCard();renderShifts();renderPT();renderPrefs();
 }
 function renderSettings(){const g=$('#setgrid');if(g.dataset.ok)return;g.dataset.ok=1;
   g.innerHTML=`<label for="s_h">Heures par jour</label><input class="inp" id="s_h" type="number" step="0.25" inputmode="decimal" value="${S.set.h}"><label for="s_d">Jours par semaine</label><input class="inp" id="s_d" type="number" inputmode="numeric" value="${S.set.d}"><label for="s_pz">Pause déduite d'un planning (min)</label><input class="inp" id="s_pz" type="number" inputmode="numeric" value="${S.set.pause==null?30:S.set.pause}"><label for="s_p">Prime (€)</label><input class="inp" id="s_p" type="number" inputmode="decimal" value="${S.set.prime||0}">`+FM.map(([k,n])=>`<label for="r_${k}">${n} (colis/h)</label><input class="inp" id="r_${k}" type="number" inputmode="numeric" value="${S.set.rate[k]}">`).join('');
@@ -373,10 +390,10 @@ const HOWTO=[
   {k:/(DEMARR|LANCER|COMMENCER|NOUVELLE).*MISSION|MISSION.*(DEMARR|LANCER|COMMENC)|COMMENT.*CHRONO/,a:'<p>Pour démarrer une mission :</p><ul><li>Va dans l\'onglet <b>Prod</b>.</li><li>Choisis le type (Hyper, Market, Proxi, Carton, Cash).</li><li>Tape le nombre de colis : le temps prévu s\'affiche.</li><li>Appuie sur <b>Démarrer</b>. Le chrono sonne et vibre quand le temps est écoulé.</li></ul>',go:'Prod'},
   {k:/ANNEXE|MISSION AUTRE|AUTRE MISSION|\bAUTRE\b.*(MISSION|TYPE)|INVENTAIRE|RECEPTION|NETTOYAGE|HORS QUOTA/,a:'<p>Pour une tâche hors quota : dans <b>Prod</b>, choisis <b>Annexe</b> puis la tâche dans la liste (réception, inventaire, nettoyage…). L\'heure de début est prise automatiquement quand tu démarres ; à la fin, renseigne l\'heure de fin et valide. Le temps passé s\'ajoute à ta journée.</p>',go:'Prod'},
   {k:/BADGE|CODE.?BARRE|SCANNER/,a:'<p>Tu peux te connecter en <b>scannant ton badge</b> sur l\'écran de connexion. Un badge inconnu crée ton compte (indique juste ton nom). Si tu as déjà un compte : Profil › « Associer mon badge ».</p>',go:'Profil'},
-  {k:/THEME|MODE (SOMBRE|CLAIR|NUIT)|SOMBRE|CLAIR|NIGHT/,a:'<p>L\'appli est en thème clair. Pour un écran sombre, active le <b>Mode nuit</b> dans <b>Profil › Paramètres</b>.</p>',go:'Profil'},
+  {k:/THEME|MODE (SOMBRE|CLAIR|NUIT)|SOMBRE|CLAIR|NIGHT/,a:'<p>Trois affichages dans <b>Profil › Réglages</b> : <b>Clair</b>, <b>Confort</b> (couleurs douces, moins de bleu) et <b>Nuit</b>.</p>',go:'Profil'},
   {k:/PAUSE|ARRETER LE CHRONO|STOPPER|MISSION FINIE|TERMINER/,a:'<p>Pendant une mission, le chrono a deux boutons : <b>Pause</b> (puis Reprendre) et <b>Mission finie</b>. Les colis sont comptés dès le démarrage.</p>'},
   {k:/REPERE|AJOUTER.*(FILMEUSE|CHARGEUR|POINT)|PLACER/,a:'<p>Pour ajouter un repère (filmeuse, chargeur, bureau…) : <b>Profil › Repères du plan › Ajouter un repère sur le plan</b>, puis touche l\'endroit sur le plan. Il devient cherchable.</p>',go:'Profil'},
-  {k:/PLANNING|HORAIRE|EMPLOI DU TEMPS/,a:'<p>Dans <b>Profil › Planning de la semaine</b>, colle ton planning (ex. « Lundi : 6h00-13h30 »). L\'appli lit les horaires, retire la pause et remplit les heures de chaque jour.</p>',go:'Profil'},
+  {k:/PLANNING|HORAIRE|EMPLOI DU TEMPS/,a:'<p>Dans <b>Profil › Planning</b>, coche <b>Matin</b> ou <b>Nuit</b> pour chaque jour et ajoute tes heures sup. Tu peux aussi coller un planning (« Lundi : 6h00-13h30 »). Un rappel sonne à l\'heure de la pause.</p>',go:'Profil'},
   {k:/HEURES? (TRAVAILL|DU JOUR)|CHANGER.*HEURES|MODIFIER.*HEURES/,a:'<p>Les heures travaillées d\'un jour se changent dans <b>Profil</b> : choisis le jour puis modifie « Heures travaillées ce jour ». Par défaut : '+'{H}'+' h.</p>',go:'Profil'},
   {k:/GPS|OU SUIS.JE|ME LOCALISER|MA POSITION|LOCALIS/,a:'<p>Sur le <b>Plan</b>, appuie sur <b>Où suis-je ?</b> : le plus fiable est de taper l\'emplacement devant toi. Le GPS marche mal en intérieur, mais il se cale tout seul au fil des positions que tu indiques.</p>',go:'Plan'},
   {k:/COMPTE|CONNEX|MOT DE PASSE|SYNCHRO|AUTRE TELEPHONE|DECONNECT/,a:'<p>Ton compte (nom + mot de passe) sauvegarde tes missions et repères. Sur un autre téléphone, connecte-toi avec le même nom et le même mot de passe. Tout est dans <b>Profil</b>.</p>',go:'Profil'},
@@ -386,7 +403,7 @@ const HOWTO=[
   {k:/PRIME.*(MARCHE|CALCUL|COMMENT|CONDITION)|COMMENT.*PRIME/,a:'<p>La prime ({P} €) demande une moyenne de <b>100 % ou plus</b> sur tous les jours travaillés du mois. Le pourcentage d\'un jour = heures équivalentes (colis ÷ quota du type) ÷ heures travaillées.</p>'},
 ];
 const SUGG0=['Où est B-07-012 ?','Signalements en cours','Imprimante la plus proche','Sens de l\'allée A-03','Temps pour 200 colis hyper','Où j\'en suis ?','Comment ajouter un repère ?'];
-let CHAT=store.get('chat',[]);
+let CHAT=[]; // la discussion n'est pas conservée : elle repart à zéro à chaque ouverture de l'appli
 const fromT=()=>state.from||(START0?T.start():null);
 function distTxt(t){const f=fromT();if(!f||!REACH)return'';const r=route(f,t);if(!r)return'';return`<p class="small">Depuis ${esc(f.label)} : environ <b>${fmtTime(r.len)}</b> (${Math.round(r.len*CELL_M)} m).</p>`}
 function sensTxt(a){if(a&&a.st==='fermee')return'<b>Allée fermée</b> en ce moment'+((AOV[a.id]||{}).note?' ('+esc(AOV[a.id].note)+')':'')+' : passe par une autre allée.';return a&&a.dir?`Sens de circulation : <b>${SENS_TXT[a.dir]}</b> (${ENTREE_TXT[a.dir]}).`:'Pas de sens imposé dans cette allée.'}
@@ -405,7 +422,7 @@ function answer(raw){const q=strip(raw).replace(/[’']/g,"'").replace(/\s+/g,' 
   if(/ANNONCE|MESSAGE (DU |DES )?(CHEF|ADMIN)|INFO DU JOUR/.test(q)){const an=annActive();return{h:an.length?'<p>Annonces en cours :</p><ul>'+an.map(a=>'<li>'+(a.level==='alerte'?'⚠ ':'')+esc(a.text)+'</li>').join('')+'</ul>':'<p>Aucune annonce en cours.</p>'}}
   if(/^(AIDE|HELP|\?)$|QUE SAIS|TU (PEUX|SAIS)|QUOI DEMANDER|QUESTIONS/.test(q))return{h:'<p>Je peux t\'aider pour :</p><ul><li>trouver un emplacement, une allée, un quai ou une imprimante, et t\'y emmener ;</li><li>le sens de circulation des allées ;</li><li>le temps prévu selon le nombre de colis et le type ;</li><li>ton avancement du jour et la prime ;</li><li>l\'utilisation de l\'appli (mission, repères, planning, compte…).</li></ul><p class="small">Je réponds uniquement avec les infos de l\'appli. Pour un process d\'entrepôt, demande à ton chef d\'équipe.</p>',s:SUGG0};
   // Signalements participatifs
-  if(/COMMENT.*SIGNAL|^SIGNALER|JE (VEUX|VOUDRAIS) SIGNALER/.test(q))return{h:'<p>Sur le <b>Plan</b>, appuie sur le bouton orange ⚠, choisis le type (filmeuse HS, flaque, allée bloquée…), le lieu (ta position ou un point touché sur le plan), puis <b>Envoyer</b>. Tout le monde le voit à la prochaine actualisation (toutes les 3 min).</p><p class="small">Sur un signalement : « Toujours là » le prolonge, « C\'est réglé » le retire pour tous.</p>',a:[{label:'Signaler',fn:()=>repOpen(null)}]};
+  if(/COMMENT.*SIGNAL|^SIGNALER|JE (VEUX|VOUDRAIS) SIGNALER/.test(q))return{h:'<p>Sur le <b>Plan</b>, appuie sur ⚠ puis sur le problème : l\'alerte est posée à ta position (ou touche le plan). Elle dure 30 minutes, relancée à chaque nouveau signalement. Touche ta propre alerte pour l\'annuler.</p>',a:[{label:'Signaler',fn:()=>repOpen(null)}]};
   if(/SIGNALEMENT|ANOMALIE|PROBLEME|INCIDENT|\bHS\b|PANNE|FLAQUE|BLOQUE|DANGER|OBSTACLE/.test(q)){const act=repActive().sort((a,b)=>b.at-a.at);if(!act.length)return{h:'<p>Aucun signalement en cours. Tu as vu un problème ? Signale-le.</p>',a:[{label:'Signaler',fn:()=>repOpen(null)}]};
     return{h:`<p>${act.length} signalement${act.length>1?'s':''} en cours :</p><ul>${act.slice(0,8).map(r=>`<li><b>${esc((RT[r.type]||RT.autre).n)}</b> · ${esc(r.label||'')} · ${ago(r.at)}</li>`).join('')}</ul>`,a:[{label:'Voir sur le plan',fn:()=>{show('Plan');state.sheet='repList';renderSheet()}},{label:'Signaler',fn:()=>repOpen(null)}]}}
   // Imprimante / filmeuse la plus proche
@@ -416,7 +433,7 @@ function answer(raw){const q=strip(raw).replace(/[’']/g,"'").replace(/\s+/g,' 
   const ai=aisleIn(q);
   if(/SENS|CIRCUL|SERPENT|DIRECTION|CONTRE.?SENS|PAR OU (ENTRER|RENTRER|PASSER)|ENTRER|RENTRER/.test(q)){
     if(ai&&ai.aisle){const a=ai.aisle;return{h:`<p>Allée <b>${esc(a.id)}</b> : ${a.st==='fermee'?sensTxt(a):a.dir?`<b>${SENS_TXT[a.dir]}</b>. ${ENTREE_TXT[a.dir].replace(/^./,c=>c.toUpperCase())}.${a.st==='inverse'?' <b>(sens inversé temporairement)</b>':''}`:'pas de sens imposé.'}</p>`,a:[goBtn(T.aisle(a))]}}
-    return{h:'<p>Les allées se font <b>en serpent</b>, sans jamais remonter une allée à contresens :</p><ul><li>allées verticales (A, B, C, E, K) : impaire du haut vers le bas, paire du bas vers le haut ;</li><li>allées horizontales (F, G, I, J) : impaire de la gauche vers la droite, paire de la droite vers la gauche.</li></ul><p class="small">L\'itinéraire du plan respecte ce sens, et des flèches s\'affichent quand tu zoomes. La zone D et les rangées isolées n\'ont pas de sens imposé.</p>',s:['Sens de l\'allée F-02','Sens de l\'allée C-05']}}
+    return{h:'<p>Les allées se font <b>en serpent</b>, sans jamais remonter une allée à contresens :</p><ul><li>bâtiments A, B, C, E : allée impaire du bas vers le haut, paire du haut vers le bas ; allées K : impaire du haut vers le bas ;</li><li>allées horizontales (F, G, I, J) : impaire de la gauche vers la droite, paire de la droite vers la gauche.</li></ul><p class="small">L\'itinéraire du plan respecte ce sens, et des flèches s\'affichent quand tu zoomes. La zone D et les rangées isolées n\'ont pas de sens imposé.</p>',s:['Sens de l\'allée F-02','Sens de l\'allée C-05']}}
   // Quotas et temps prévus
   const fm=FM.find(([k])=>q.includes(k.toUpperCase()));const nc=q.match(/(\d{1,5})\s*(COLIS|C\b)/)||(fm&&q.match(/\b(\d{1,5})\b/));
   if(nc&&(fm||/COLIS/.test(q))&&!ai){const n=parseInt(nc[1],10);if(!fm)return{h:`<p>Pour ${f0(n)} colis, ça dépend du type :</p><ul>${FM.map(([k,nm])=>`<li>${nm} : <b>${fd(n/S.set.rate[k]*60)}</b></li>`).join('')}</ul>`};const[k,nm]=fm;return{h:`<p>${f0(n)} colis en ${nm} (${S.set.rate[k]} colis/h) : temps prévu <b>${fd(n/S.set.rate[k]*60)}</b>.</p>`,a:[tabBtn('Prod')]}}
@@ -446,7 +463,7 @@ function chatRender(){const box=$('#msgsIn');
   const last=CHAT[CHAT.length-1];if(last&&!last.me&&last.live&&last.live.length){const row=document.createElement('div');row.className='btnrow';last.live.forEach((x,j)=>{const b=document.createElement('button');b.className='btn'+(j?'':' primary');b.textContent=x.label;b.onclick=x.fn;row.appendChild(b)});box.lastElementChild.appendChild(row)}
   const s=(last&&!last.me&&last.s)||(CHAT.length?[]:SUGG0);$('#sugg').innerHTML=s.map(x=>`<button>${esc(x)}</button>`).join('');$('#sugg').hidden=!s.length;$('#sugg').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>chatAsk(s[i]));
   requestAnimationFrame(()=>{const m=$('#msgs');m.scrollTop=m.scrollHeight})}
-function chatAsk(t){t=String(t).trim().slice(0,200);if(!t)return;CHAT.push({me:1,t});const r=answer(t)||{h:'<p>…</p>'};const live=(r.a||[]);CHAT.push({h:r.h,s:r.s,live});CHAT=CHAT.slice(-40);store.set('chat',CHAT.map(({live,...m})=>m));chatRender()}
+function chatAsk(t){t=String(t).trim().slice(0,200);if(!t)return;CHAT.push({me:1,t});const r=answer(t)||{h:'<p>…</p>'};const live=(r.a||[]);CHAT.push({h:r.h,s:r.s,live});CHAT=CHAT.slice(-40);chatRender();return r}
 function chatOpen(){chatRender()}
 $('#chatForm').addEventListener('submit',e=>{e.preventDefault();const i=$('#chatIn');chatAsk(i.value);i.value=''});
 
@@ -497,8 +514,9 @@ var acct=(()=>{const ENDPOINT='https://script.google.com/macros/s/AKfycbwUik2hqO
   async function hash(n,p){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('mapprep|'+n.trim().toLowerCase()+'|'+p));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
   async function call(o){const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o),redirect:'follow'});return r.json()}
   const cut=()=>iso(new Date(Date.now()-150*864e5));
-  function payload(){const c=cut(),f=o=>{const r={};Object.keys(o||{}).forEach(k=>{if(k>=c)r[k]=o[k]});return r};return{quota:Object.assign({},S,{data:f(S.data),hrs:f(S.hrs),plan:f(S.plan)}),pois:POIS,quiz:QZ}}
-  function apply(d){if(d&&d.quiz&&d.quiz.byId&&(d.quiz.at||0)>(QZ.at||0)){QZ=d.quiz;store.set('quiz2',QZ)}if(d&&d.quota&&d.quota.set){const c=cut(),old={};Object.keys(S.data).forEach(k=>{if(k<c)old[k]=S.data[k]});S=Object.assign({hrs:{},plan:{},data:{},fmt:'hyper'},d.quota);applyGset();S.data=Object.assign(old,S.data||{});store.set('quota',S)}
+  function payload(){const c=cut(),f=o=>{const r={};Object.keys(o||{}).forEach(k=>{if(k>=c)r[k]=o[k]});return r};return{quota:Object.assign({},S,{data:f(S.data),hrs:f(S.hrs),plan:f(S.plan),ot:f(S.ot)}),pois:POIS,quiz:QZ,prof:PROF}}
+  function apply(d){if(d&&d.quiz&&d.quiz.byId&&(d.quiz.at||0)>(QZ.at||0)){QZ=d.quiz;store.set('quiz2',QZ)}if(d&&d.quota&&d.quota.set){const c=cut(),old={};Object.keys(S.data).forEach(k=>{if(k<c)old[k]=S.data[k]});S=Object.assign({hrs:{},plan:{},data:{},ot:{},fmt:'hyper'},d.quota);S.ot=S.ot||{};applyGset();S.data=Object.assign(old,S.data||{});store.set('quota',S)}
+    if(d&&d.prof){const c=Math.min(PROF.created||Date.now(),d.prof.created||Date.now());PROF=Object.assign({},PROF,d.prof,{created:c});PROF.shifts=Object.assign({},SHIFT0,PROF.shifts||{});store.set('prof',PROF);applyTheme(store.get('theme','light'));voiceSync()}
     if(d&&Array.isArray(d.pois)){POIS=d.pois;store.set('pois',POIS);renderPois();draw()}$('#setgrid').dataset.ok='';if(curView==='Profil')renderProfil();if(curView==='Prod')renderProd()}
   const save=()=>store.set('acct',A);
   function dirty(){if(!A)return;A.updated=Date.now();A.pending=true;save();clearTimeout(timer);timer=setTimeout(push,2500)}
@@ -517,6 +535,7 @@ var acct=(()=>{const ENDPOINT='https://script.google.com/macros/s/AKfycbwUik2hqO
     if(!A)$('#acctCard').innerHTML='';else $('#gateCard').innerHTML='';
     if(off){el.innerHTML='<div class="lbl">Mon compte</div><p class="note">Les comptes ne sont pas disponibles pour l\'instant.</p>';return}
     if(A){const t=A.synced?new Date(A.synced).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'';el.innerHTML=`<div class="lbl">Mon compte</div><div class="hrow"><b style="font-size:20px">${esc(A.display||A.name)}${A.admin?' <span class="chip dyn">Admin</span>':''}</b><button class="btn" id="acOut" style="padding:8px 12px">Se déconnecter</button></div><p class="note">${err?esc(err):A.pending?'Synchronisation en attente…':'Synchronisé'+(t?' à '+t:'')}</p>${msg?`<p class="note" style="color:var(--good)">${esc(msg)}</p>`:''}${A.badge?'':'<button class="btn" id="acLink">Associer mon badge</button>'}`;
+      if(!PROF.tour)setTimeout(maybeTour,500);
       $('#acOut').onclick=()=>{A=null;store.set('acct',null);msg='';err='';render()};const lk=$('#acLink');if(lk)lk.onclick=linkBadge;msg='';if(typeof renderAdmin==='function'&&curView==='Profil')renderAdmin();return}
     const view=pendingBadge?'badge':'login';
     if(el.dataset.v===view&&$('#acMsg')){const m=$('#acMsg');m.textContent=err||msg;m.style.color=err?'var(--bad)':'';el.querySelectorAll('button').forEach(b=>b.disabled=!!keep);return}
@@ -535,11 +554,13 @@ window.acct=acct;acct.start();
    L'appli les relit toutes les 3 minutes en arrière-plan, sans écran de chargement : si rien n'a changé,
    le serveur répond juste « pareil » (quelques octets). Hors réseau, les envois attendent et repartent seuls.
    Une allée bloquée ou un obstacle rallonge le coût du passage : l'itinéraire les contourne si possible. */
+// Une alerte dure 30 minutes ; un nouveau signalement identique tout près, ou « Toujours là », la relance pour 30 minutes.
+const REP_TTL=30*60e3,SAME_DIST=3;
 const RT={
-  filmeuse_hs:{n:'Filmeuse HS',l:'F',ttl:24},imprimante_hs:{n:'Imprimante HS',l:'I',ttl:24},
-  flaque:{n:'Flaque / sol glissant',l:'~',ttl:4,rad:1,pen:4,danger:1},obstacle:{n:'Palette / obstacle',l:'!',ttl:2,rad:2,pen:12,danger:1},
-  allee_bloquee:{n:'Allée bloquée',l:'X',ttl:2,rad:4,pen:30,danger:1},casse:{n:'Casse / produit renversé',l:'C',ttl:4,rad:1,pen:4,danger:1},
-  eclairage:{n:'Éclairage en panne',l:'E',ttl:48},autre:{n:'Autre anomalie',l:'?',ttl:8}};
+  filmeuse_hs:{n:'Filmeuse HS',l:'F'},imprimante_hs:{n:'Imprimante HS',l:'I'},
+  flaque:{n:'Flaque / sol glissant',l:'~',rad:1,pen:4,danger:1},obstacle:{n:'Palette / obstacle',l:'!',rad:2,pen:12,danger:1},
+  allee_bloquee:{n:'Allée bloquée',l:'X',rad:4,pen:30,danger:1},casse:{n:'Casse / produit renversé',l:'C',rad:1,pen:4,danger:1},
+  eclairage:{n:'Éclairage en panne',l:'E'},autre:{n:'Autre anomalie',l:'?'}};
 const REP={list:store.get('reports',[]),ver:store.get('repver',0),pend:store.get('repq',[]),t:0,off:false,msg:'',okAt:store.get('repok',0)};
 let repDraft={type:null,at:null,note:''},repFlushing=false;
 const rcol=k=>(RT[k]||RT.autre).danger?colors.bad||'#c2372f':colors.warn||'#b97a00';
@@ -561,32 +582,37 @@ function repBadge(){const n=repActive().length,e=$('#repCount');e.hidden=!n;e.te
 function repSave(){store.set('reports',REP.list);store.set('repq',REP.pend);store.set('repver',REP.ver)}
 function repChanged(){buildPen();repBadge();if(state.from&&state.to&&!tour){state.route=route(state.from,state.to);if(!state.sheet)renderSheet()}routeAlert();draw()}
 const flash=t=>{setHint(t);clearTimeout(flash.t);flash.t=setTimeout(()=>{if(!state.pick)setHint('')},2600)};
-function repOpen(at){if(curView!=='Plan')show('Plan');repDraft={type:null,at:at||state.from||null,note:''};REP.msg='';state.repSel=null;state.sheet='repNew';renderSheet();draw()}
+function repOpen(at){if(curView!=='Plan')show('Plan');const me=geo.pos?T.cell(Math.round(geo.pos.x),Math.round(geo.pos.y),nearLabel(Math.round(geo.pos.x),Math.round(geo.pos.y))):state.from&&state.from.kind!=='start'?state.from:null;repDraft={type:null,at:at||me,note:''};REP.msg='';state.repSel=null;state.sheet='repNew';renderSheet();draw()}
 function repSheetHtml(){const act=repActive();
-  if(state.sheet==='repNew'){const at=repDraft.at;return`<div class="card"><div class="lbl">Signaler une anomalie</div><div class="rtypes">${Object.entries(RT).map(([k,t])=>`<button data-rt="${k}" aria-pressed="${repDraft.type===k}"><span class="rico" style="background:${rcol(k)}">${esc(t.l)}</span>${esc(t.n)}</button>`).join('')}</div>
-    <div class="small">Lieu : <b>${at?esc(at.label):'à choisir'}</b></div><div class="btnrow"><button class="btn" id="repPlace">Toucher le plan</button>${state.from?'<button class="btn" id="repHere">Ma position</button>':''}</div>
-    <input class="inp" id="repNote" maxlength="140" placeholder="Détail (facultatif)" value="${esc(repDraft.note)}">
-    ${isAdmin()?`<label class="lbl" for="repDur">Durée (admin)</label><select class="inp" id="repDur">${[['','Par défaut selon le type'],['3600000','1 heure'],['28800000','8 heures'],['86400000','24 heures'],['604800000','7 jours'],['2592000000','30 jours'],['0','Permanent (jusqu\'à « C\'est réglé »)']].map(([v,l])=>`<option value="${v}"${repDraft.dur===v?' selected':''}>${l}</option>`).join('')}</select>`:''}<div class="btnrow"><button class="btn primary" id="repSend"${repDraft.type&&at?'':' disabled'}>Envoyer</button><button class="btn" id="repCancel">Annuler</button></div>
-    ${act.length?`<button class="linkbtn" id="repSeeAll">Voir les ${act.length} signalement${act.length>1?'s':''} en cours</button>`:''}</div>`}
+  if(state.sheet==='repNew'){const at=repDraft.at;return`<div class="card"><div class="hrow"><div class="lbl">Signaler</div><button class="linkbtn" id="repCancel">Fermer</button></div>
+    <div class="small">${at?'Ici : <b>'+esc(at.label)+'</b> · <button class="linkbtn" id="repPlace" style="padding:0">changer</button>':'Choisis le problème, puis touche le plan à l\'endroit concerné.'}</div>
+    ${isAdmin()?`<select class="inp" id="repDur" aria-label="Durée (admin)">${[['','Durée : 30 min (relancée à chaque signalement)'],['3600000','1 heure'],['28800000','8 heures'],['86400000','24 heures'],['604800000','7 jours'],['2592000000','30 jours'],['0','Permanent (jusqu\'à « C\'est réglé »)']].map(([v,l])=>`<option value="${v}"${repDraft.dur===v?' selected':''}>${l}</option>`).join('')}</select>`:''}
+    <div class="rtypes">${Object.entries(RT).map(([k,t])=>`<button data-rt="${k}"><span class="rico" style="background:${rcol(k)}">${esc(t.l)}</span>${esc(t.n)}</button>`).join('')}</div>
+    ${act.length?`<button class="linkbtn" id="repSeeAll">Voir les ${act.length} alerte${act.length>1?'s':''} en cours</button>`:''}</div>`}
   if(state.sheet==='rep'){const r=act.find(x=>x.id===state.repSel);if(!r)return'<div class="card"><p class="note" style="font-size:15px">Ce signalement a été réglé ou a expiré.</p><div class="btnrow"><button class="btn" id="repClose">Fermer</button></div></div>';const t=RT[r.type]||RT.autre;
-    return`<div class="card"><div class="rhead" style="align-items:center"><span class="rico" style="background:${rcol(r.type)}">${esc(t.l)}</span><b style="font-size:19px">${esc(t.n)}</b></div><div class="small">${esc(r.label||'')}<br>Signalé ${ago(r.at)}${r.by?' par '+esc(r.by):''}${r.conf?' · confirmé '+r.conf+' fois':''}${r.local?' · envoi en attente':''}</div>${r.note?`<p style="margin:0">${esc(r.note)}</p>`:''}<div class="btnrow"><button class="btn" id="repConfirm">Toujours là</button><button class="btn primary" id="repResolve">C'est réglé</button></div><div class="btnrow"><button class="btn" id="repClose">Fermer</button></div></div>`}
+    return`<div class="card"><div class="rhead" style="align-items:center"><span class="rico" style="background:${rcol(r.type)}">${esc(t.l)}</span><b style="font-size:19px">${esc(t.n)}</b></div><div class="small">${esc(r.label||'')}<br>Signalé ${ago(r.at)}${r.by?' par '+esc(r.by):''}${r.conf?' · confirmé '+r.conf+' fois':''}${r.local?' · envoi en attente':''}</div>${r.note?`<p style="margin:0">${esc(r.note)}</p>`:''}${r.mine?`<div class="btnrow"><button class="btn primary" id="repMine">Annuler mon alerte</button><button class="btn" id="repClose">Fermer</button></div>`:`<div class="btnrow"><button class="btn" id="repConfirm">Toujours là</button><button class="btn primary" id="repResolve">C'est réglé</button></div><div class="btnrow"><button class="btn" id="repClose">Fermer</button></div>`}</div>`}
   return`<div class="card"><div class="lbl">Signalements en cours</div>${act.length?`<ul class="rlist">${act.sort((a,b)=>b.at-a.at).map(r=>`<li data-rid="${esc(r.id)}"><span class="rico" style="background:${rcol(r.type)}">${esc((RT[r.type]||RT.autre).l)}</span><span class="grow"><b>${esc((RT[r.type]||RT.autre).n)}</b><br><span class="small">${esc(r.label||'')} · ${ago(r.at)}</span></span></li>`).join('')}</ul>`:'<p class="note">Aucun signalement en cours.</p>'}<div class="btnrow"><button class="btn primary" id="repNewBtn">Signaler</button><button class="btn" id="repClose">Fermer</button></div></div>`}
-function wireRep(on){const keep=()=>{const n=$('#repNote');if(n)repDraft.note=n.value;const d=$('#repDur');if(d)repDraft.dur=d.value};
-  document.querySelectorAll('[data-rt]').forEach(b=>b.onclick=()=>{keep();repDraft.type=b.dataset.rt;renderSheet()});
+function wireRep(on){const keep=()=>{const d=$('#repDur');if(d)repDraft.dur=d.value};
+  document.querySelectorAll('[data-rt]').forEach(b=>b.onclick=()=>{keep();repDraft.type=b.dataset.rt;if(repDraft.at)repSend();else{state.pick='rep';state.sheet=null;renderSheet();setHint('Touche l\'endroit du problème')}});
+  on('repMine',()=>{const r=REP.list.find(x=>x.id===state.repSel);if(r)repCancel(r)});
   on('repPlace',()=>{keep();state.pick='rep';state.sheet=null;renderSheet();setHint('Touche l\'endroit du problème')});
   on('repHere',()=>{keep();repDraft.at=state.from;state.sel=null;renderSheet();draw()});
-  on('repSend',()=>{keep();repSend()});on('repCancel',()=>{state.sheet=null;state.sel=null;renderSheet();draw()});
+  on('repCancel',()=>{state.sheet=null;state.sel=null;renderSheet();draw()});
   on('repSeeAll',()=>{keep();state.sheet='repList';renderSheet()});on('repNewBtn',()=>repOpen(null));
   on('repClose',()=>{state.sheet=null;state.repSel=null;renderSheet();draw()});
   on('repConfirm',()=>repAct('confirm'));on('repResolve',()=>repAct('resolve'));
   document.querySelectorAll('[data-rid]').forEach(li=>li.onclick=()=>{const r=repActive().find(x=>x.id===li.dataset.rid);if(!r)return;state.repSel=r.id;state.sheet='rep';renderSheet();requestAnimationFrame(()=>fit(r.x-10,r.y-10,r.x+10,r.y+10,10))})}
-function repSend(){const at=repDraft.at,k=repDraft.type;if(!at||!k)return;const A=acct.who(),now=Date.now(),custom=isAdmin()&&repDraft.dur!==undefined&&repDraft.dur!=='',ttl=custom?Number(repDraft.dur):RT[k].ttl*3600e3;
-  const r={id:'s'+now.toString(36)+Math.random().toString(36).slice(2,6),type:k,x:at.x,y:at.y,label:at.kind==='cell'&&!/^(Allée|Près)/.test(at.label)?nearLabel(at.x,at.y):at.label,note:repDraft.note.trim().slice(0,140),ttl};
-  REP.list.push(Object.assign({by:A?A.display||A.name:'',at:now,exp:now+(ttl||3650*864e5),conf:0,local:true},r));REP.pend.push(Object.assign({action:'report'},r));repSave();
-  state.sheet=null;state.sel=null;renderSheet();repChanged();flash('Signalement envoyé, merci !');repFlush()}
-function repAct(action){const r=REP.list.find(x=>x.id===state.repSel);if(!r)return;const ttl=(RT[r.type]||RT.autre).ttl*3600e3;
+function repSend(){const at=repDraft.at,k=repDraft.type;if(!at||!k)return;const A=acct.who(),now=Date.now(),custom=isAdmin()&&repDraft.dur!==undefined&&repDraft.dur!=='',ttl=custom?Number(repDraft.dur):REP_TTL;
+  // Déjà signalé tout près : on relance l'alerte existante (le serveur fait pareil)
+  const same=repActive().find(x=>x.type===k&&Math.hypot(x.x-at.x,x.y-at.y)<=SAME_DIST);
+  if(same&&!custom){same.conf=(same.conf||0)+1;same.exp=Math.max(same.exp||0,now+REP_TTL);REP.pend.push({action:'confirm',id:same.id});repSave();state.sheet=null;state.sel=null;renderSheet();repChanged();flash('Déjà signalé : alerte relancée pour 30 min.');repFlush();return}
+  const r={id:'s'+now.toString(36)+Math.random().toString(36).slice(2,6),type:k,x:at.x,y:at.y,label:at.kind==='cell'&&!/^(Allée|Près)/.test(at.label)?nearLabel(at.x,at.y):at.label,note:'',ttl};
+  REP.list.push(Object.assign({by:A?A.display||A.name:'',mine:true,at:now,exp:now+(ttl||3650*864e5),conf:0,local:true},r));REP.pend.push(Object.assign({action:'report'},r));repSave();
+  state.sheet=null;state.sel=null;renderSheet();repChanged();flash('Alerte posée. Touche-la pour l\'annuler.');repFlush()}
+function repCancel(r){REP.list=REP.list.filter(x=>x!==r);if(r.local&&REP.pend.some(o=>o.action==='report'&&o.id===r.id))REP.pend=REP.pend.filter(o=>o.id!==r.id);else REP.pend.push({action:'resolve',id:r.id});state.sheet=null;state.repSel=null;repSave();renderSheet();repChanged();flash('Ton alerte est annulée.');repFlush()}
+function repAct(action){const r=REP.list.find(x=>x.id===state.repSel);if(!r)return;const ttl=REP_TTL;
   if(action==='resolve'){REP.list=REP.list.filter(x=>x!==r);state.sheet=null;state.repSel=null}else{r.conf=(r.conf||0)+1;r.exp=Math.max(r.exp||0,Date.now()+ttl)}
-  REP.pend.push({action,id:r.id,ttl});repSave();renderSheet();repChanged();flash(action==='resolve'?'Merci, signalement retiré pour tout le monde.':'Merci, signalement confirmé.');repFlush()}
+  REP.pend.push({action,id:r.id});repSave();renderSheet();repChanged();flash(action==='resolve'?'Merci, signalement retiré pour tout le monde.':'Merci, signalement confirmé.');repFlush()}
 function repApply(res){if(!res||!res.ok)return;if(res.same){REP.ver=res.ver;return}
   const pend=new Set(REP.pend.filter(o=>o.action==='report').map(o=>o.id)),gone=new Set(REP.pend.filter(o=>o.action==='resolve').map(o=>o.id));
   REP.list=(res.reports||[]).filter(r=>!gone.has(r.id)).concat(REP.list.filter(r=>r.local&&pend.has(r.id)));REP.ver=res.ver;
@@ -604,7 +630,8 @@ async function repFlush(){const A=acct.who();if(repFlushing||!A)return;repFlushi
       if(!res.ok&&res.error==='forbidden'){const op=REP.pend[0];if(op.action==='plan_set'){SHARED=SHARED.filter(r=>r.id!==op.id);store.set('plan',SHARED);applyPlan();draw()}REP.ver=0;flash('Action réservée aux administrateurs.')}REP.pend.shift();repSave();if(res.ok){REP.off=false;REP.okAt=Date.now();repApply(res)}syncPill()}}
   catch(e){/* pas de réseau : on réessaiera à la prochaine actualisation */}finally{repFlushing=false;syncPill()}}
 async function repPull(force){if(document.hidden&&!force)return;REP.t=Date.now();if(REP.pend.length)await repFlush();
-  try{const res=await acct.call({action:'reports',since:REP.ver});if(res.ok){REP.off=false;REP.okAt=Date.now();store.set('repok',REP.okAt);repApply(res)}else REP.off=true}catch(e){}
+  const A=acct.who();if(!A){syncPill();return}
+  try{const res=await acct.call({action:'reports',since:REP.ver,name:A.name,hash:A.hash});if(res.ok){REP.off=false;REP.okAt=Date.now();store.set('repok',REP.okAt);repApply(res)}else REP.off=true}catch(e){}
   repChanged();syncPill()}
 setInterval(()=>repPull(),180000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-REP.t>170000)repPull()});
@@ -666,7 +693,7 @@ function alertHtml(){let h='';
 /* --- Indicateur de synchro : dernière actualisation et envois en attente --- */
 function syncPill(){const e=$('#syncPill');if(!e)return;const A=acct.who(),n=REP.pend.length+(A&&A.pending?1:0),on=navigator.onLine!==false;
   let t=!on?'Hors ligne':REP.off?'Serveur pas à jour':REP.okAt?'Actualisé '+ago(REP.okAt):'Pas encore actualisé';if(n)t+=' · '+n+' en attente';
-  e.textContent=t;e.classList.toggle('off',!on||REP.off||n>0);e.title=n?'Les envois partiront dès que le réseau revient. Touche pour actualiser.':'Touche pour actualiser maintenant'}
+  e.textContent=t;e.classList.toggle('off',!on||REP.off||n>0);e.hidden=on&&!REP.off&&!n&&!!REP.okAt&&Date.now()-REP.okAt<10*60e3;e.title=n?'Les envois partiront dès que le réseau revient. Touche pour actualiser.':'Touche pour actualiser maintenant'}
 $('#syncPill').onclick=()=>{$('#syncPill').textContent='Actualisation…';repPull(true)};
 setInterval(syncPill,20000);addEventListener('online',syncPill);addEventListener('offline',syncPill);
 
@@ -793,9 +820,9 @@ function renderAdmin(){const el=$('#adminCard');if(!el)return;if(!isAdmin()){el.
   el.querySelectorAll('[data-arst]').forEach(b=>b.onclick=()=>aisleSet({id:b.dataset.arst,st:'normal',note:''}))}
 
 /* --- Paramètres : thème clair par défaut, mode nuit au choix --- */
-function applyTheme(t){const r=document.documentElement;if(t==='dark')r.dataset.theme='dark';else delete r.dataset.theme;$('#nightT').checked=t==='dark'}
-$('#nightT').onchange=e=>{const t=e.target.checked?'dark':'light';store.set('theme',t);applyTheme(t)};
-applyTheme(store.get('theme','light')==='dark'?'dark':'light');
+function applyTheme(t){if(t!=='dark'&&t!=='confort')t='light';const r=document.documentElement;if(t==='light')delete r.dataset.theme;else r.dataset.theme=t;document.querySelectorAll('[data-th]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.th===t));const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t==='dark'?'#161a1f':t==='confort'?'#f3ead9':'#ffffff'}
+document.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{store.set('theme',b.dataset.th);applyTheme(b.dataset.th)});
+applyTheme(store.get('theme','light'));
 
 /* --- Télécharger l'application (installation sur l'écran d'accueil, plein écran, hors ligne) --- */
 let BIP=null;
@@ -812,9 +839,9 @@ $('#installBtn').onclick=installApp;$('#gateInstall').onclick=installApp;renderI
 const HELP=[
   ['Prod','Prod : missions et quotas','<p>Choisis le type de mission et le nombre de colis : l\'appli calcule le temps prévu (colis ÷ quota du type) et lance un chrono qui sonne à la fin.</p><ul><li>Quotas actuels : '+'{Q}'+'.</li><li><b>Tâches annexes</b> (réception, inventaire, nettoyage…) : choisis la tâche dans la liste, l\'heure de début est prise automatiquement ; à la fin, renseigne l\'heure de fin. Le temps passé compte dans ta journée.</li></ul>'],
   ['Plan','Plan : trouver et y aller','<ul><li>Tape un emplacement (« b07012 »), une allée, un quai, une imprimante, une filmeuse ou un dépalettiseur : l\'itinéraire s\'affiche avec le temps à pied.</li><li><b>Où suis-je ?</b> : tape l\'emplacement devant toi (le plus fiable), ou utilise le GPS.</li><li><b>Sens de circulation en serpent</b> : allée impaire dans un sens, allée paire dans l\'autre. Des flèches s\'affichent en zoomant ; l\'itinéraire ne remonte jamais une allée à contresens.</li><li><b>Quai</b> : l\'appli indique aussi l\'imprimante, la filmeuse et le dépalettiseur les plus proches.</li></ul>'],
-  ['Signalements','Signalements (comme Waze)','<ul><li>Bouton orange ⚠ sur le plan : filmeuse HS, flaque, allée bloquée, casse…</li><li>Tout le monde les voit : l\'appli s\'actualise toute seule toutes les 3 minutes, sans écran de chargement.</li><li>« Toujours là » prolonge un signalement, « C\'est réglé » le retire pour tous. Sinon il expire seul (2 h pour une allée bloquée, 24 h pour une filmeuse HS…).</li><li>L\'itinéraire contourne les allées bloquées et les obstacles, et « la plus proche » ignore le matériel HS.</li><li>Sans réseau, les envois attendent et partent dès que possible. L\'indicateur en bas à gauche du plan montre la dernière actualisation et les envois en attente (touche-le pour actualiser).</li><li>Un danger signalé sur ton trajet (flaque, obstacle, allée bloquée…) fait <b>vibrer le téléphone</b> et s\'affiche sous l\'itinéraire.</li><li>Une allée <b>fermée</b> par un administrateur est hachurée en rouge et évitée.</li></ul>'],
+  ['Signalements','Signalements (comme Waze)','<ul><li>Bouton orange ⚠ sur le plan : filmeuse HS, flaque, allée bloquée, casse…</li><li>Tout le monde les voit : l\'appli s\'actualise toute seule toutes les 3 minutes, sans écran de chargement.</li><li>Un appui sur le problème suffit. Une alerte dure <b>30 minutes</b>, relancée par chaque nouveau signalement ou « Toujours là ». Touche ta propre alerte pour l\'annuler.</li><li>L\'itinéraire contourne les allées bloquées et les obstacles, et « la plus proche » ignore le matériel HS.</li><li>Sans réseau, les envois attendent et partent dès que possible. L\'indicateur en bas à gauche du plan montre la dernière actualisation et les envois en attente (touche-le pour actualiser).</li><li>Un danger signalé sur ton trajet (flaque, obstacle, allée bloquée…) fait <b>vibrer le téléphone</b> et s\'affiche sous l\'itinéraire.</li><li>Une allée <b>fermée</b> par un administrateur est hachurée en rouge et évitée.</li></ul>'],
   ['Aide','Aide : l\'assistant','<p>Pose une question : emplacement, sens d\'une allée, quota, temps pour X colis, ton avancement, la prime, les signalements… Il fonctionne sans réseau et répond uniquement avec les infos de l\'appli. Les réponses écrites par l\'équipe encadrante passent en priorité.</p><p><b>Quiz</b> : dans Profil, les quiz créés par l\'équipe.</p>'],
-  ['Profil','Profil : journée, prime, réglages','<ul><li>Pourcentage du jour = heures équivalentes (colis ÷ quota) ÷ heures travaillées.</li><li>La <b>prime</b> demande 100 % de moyenne sur tous les jours travaillés du mois.</li><li>Colle ton planning pour remplir les heures de la semaine.</li><li><b>Paramètres</b> : mode nuit, et « Télécharger » pour installer l\'appli sur ton téléphone.</li><li>Annonces de l\'équipe : bandeau en haut de l\'appli, à masquer avec ✕.</li></ul>'],
+  ['Profil','Profil : journée, prime, réglages','<ul><li>Pourcentage du jour = heures équivalentes (colis ÷ quota) ÷ heures travaillées.</li><li>La <b>prime</b> demande 100 % de moyenne sur tous les jours travaillés du mois.</li><li><b>Planning</b> : coche Matin / Nuit et tes heures sup. ; le quota s\'affiche d\'abord « à l\'heure » (sur les heures déjà faites).</li><li><b>Réglages</b> : affichage Clair / Confort / Nuit, Récap au démarrage, rappel de pause, micro mains libres.</li><li>Annonces de l\'équipe : bandeau en haut de l\'appli, à masquer avec ✕.</li></ul>'],
   ['Compte','Compte et badge','<ul><li>Connecte-toi en <b>scannant ton badge</b> (ou nom + mot de passe). Un badge inconnu crée ton compte : il suffit d\'indiquer ton nom.</li><li>Déjà un compte ? Profil › « Associer mon badge ».</li><li>Tes missions et repères sont sauvegardés et retrouvés sur n\'importe quel téléphone.</li></ul>'],
   ['Admin','Administrateurs','<ul><li>Profil › Administration : voir les comptes des collaborateurs (jour, semaine, mois).</li><li>Plan : toucher un repère pour le déplacer, le renommer ou le supprimer ; toucher un endroit pour ajouter un repère commun. Visible par tous.</li><li>Signalements avec durée au choix, jusqu\'à permanent ; top des signalements sur 30 jours.</li><li>Annonces en bandeau pour tous, réponses de l\'assistant (FAQ), allées fermées ou sens inversé (touche une allée sur le plan).</li><li>Les droits administrateur se donnent depuis la liste des comptes (ou colonne « admin » du Sheet) : le nom du compte ne suffit plus.</li></ul>']];
 function openHelp(sec){const q=FM.map(([k,n])=>n+' '+S.set.rate[k]+' colis/h').join(', ');
@@ -830,17 +857,125 @@ $('#autreSel').addEventListener('change',()=>{$('#autreLbl').hidden=$('#autreSel
 setInterval(()=>{const e=$('#annexStart');if(e&&!$('#autreF').hidden)e.textContent=hm(new Date())},15000);
 
 
+/* --- Postes (matin / nuit), heures sup., journée de travail et quota à l'heure --- */
+const toMin=t=>{const m=String(t||'').match(/^(\d{1,2}):(\d{2})$/);return m?+m[1]*60+ +m[2]:null};
+const shiftH=sh=>{let d=toMin(sh.end)-toMin(sh.start);if(d<=0)d+=1440;return Math.max(0,d-(sh.pmin||0))/60};
+const dayAt=(k,t)=>{const d=new Date(k+'T00:00:00');d.setMinutes(toMin(t)||0);return d};
+// Poste d'un jour : Matin / Nuit (cases du planning), ou horaires lus dans un planning collé (« 6h00-13h30 »)
+function shiftOf(k){const p=S.plan[k];if(!p)return null;if(PROF.shifts[p])return Object.assign({name:p},PROF.shifts[p]);
+  const m=String(p).match(/(\d{1,2})\s*[hH:]\s*(\d{2})?\s*[-–à]+\s*(\d{1,2})\s*[hH:]\s*(\d{2})?/);if(!m)return null;
+  const st=pad(+m[1])+':'+(m[2]||'00'),en=pad(+m[3])+':'+(m[4]||'00');let d=toMin(en)-toMin(st);if(d<=0)d+=1440;
+  return{name:p,start:st,end:en,pause:null,pmin:d>6*60?(S.set.pause==null?30:S.set.pause):0}}
+function shiftSpan(k){const sh=shiftOf(k);if(!sh)return null;const st=dayAt(k,sh.start);let en=dayAt(k,sh.end);if(en<=st)en=new Date(en.getTime()+864e5);en=new Date(en.getTime()+((S.ot&&S.ot[k])||0)*3600e3);
+  let ps=null;if(sh.pause){ps=dayAt(k,sh.pause);if(ps<st)ps=new Date(ps.getTime()+864e5)}else if(sh.pmin)ps=new Date(st.getTime()+(en-st)/2-sh.pmin*30e3);return{sh,st,en,ps,pe:ps?new Date(ps.getTime()+sh.pmin*60e3):null}}
+// Un poste de nuit commencé la veille compte pour la veille tant qu'il n'est pas fini
+function workDayK(){const now=new Date(),y=new Date(now);y.setDate(y.getDate()-1);const yk=iso(y),sp=shiftSpan(yk);return sp&&now<sp.en&&sp.en.getDate()!==sp.st.getDate()?yk:iso(now)}
+function elapsedH(k){const sp=shiftSpan(k);if(!sp)return null;const now=Date.now();if(now<=sp.st)return 0;const t=Math.min(now,sp.en.getTime());let h=(t-sp.st)/3600e3;if(sp.ps&&t>sp.ps)h-=Math.min(t,sp.pe.getTime())/3600e3-sp.ps/3600e3;return Math.max(0,h)}
+// Quota rapporté d'abord aux heures déjà travaillées (« à l'heure »), puis à la journée complète
+function quotaNow(){const k=todayK(),c=calc(k),hd=dh(k),day=c.h/hd,el=elapsedH(k),hour=el>.25?c.h/el:null;
+  return{k,c,hd,day,el,hour,main:hour!=null?hour:day,txt:hour!=null?'à l\'heure · journée '+Math.round(day*100)+' %':f2(c.h)+' h sur '+f2(hd)+' h'}}
+function setShift(k,name){if(name===undefined)name=S.plan[k];if(name)S.plan[k]=name;else{delete S.plan[k];delete S.ot[k]}
+  const sh=PROF.shifts[S.plan[k]];if(sh){const h=Math.round((shiftH(sh)+(S.ot[k]||0))*100)/100;if(Math.abs(h-S.set.h)<.001)delete S.hrs[k];else S.hrs[k]=h}else delete S.hrs[k];saveS()}
+let pwk=monday(new Date());
+function renderShifts(){const el=$('#shiftCard');if(!el)return;const days=[];for(let i=0;i<6;i++){const d=new Date(pwk);d.setDate(d.getDate()+i);days.push({k:iso(d),d})}
+  el.innerHTML=`<div class="weeknav"><button id="pwPrev" aria-label="Semaine précédente">‹</button><b>Semaine du ${pwk.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}</b><button id="pwNext" aria-label="Semaine suivante">›</button></div>
+  <div class="shifts"><div class="shead"><span></span><span>Matin</span><span>Nuit</span><span>H sup.</span></div>${days.map(({k,d},i)=>{const p=S.plan[k];return`<div class="srow2"><span><b>${DJ[i]}</b> ${d.getDate()}</span>
+    <label class="chk"><input type="checkbox" data-sh="${k}|Matin"${p==='Matin'?' checked':''} aria-label="${DJ[i]} matin"></label><label class="chk"><input type="checkbox" data-sh="${k}|Nuit"${p==='Nuit'?' checked':''} aria-label="${DJ[i]} nuit"></label>
+    <input class="inp" type="number" step="0.25" min="0" max="8" inputmode="decimal" data-ot="${k}" value="${S.ot[k]||''}" placeholder="0" aria-label="Heures sup. ${DJ[i]}"${PROF.shifts[p]?'':' disabled'}></div>`}).join('')}</div>
+  <p class="note">Matin ${PROF.shifts.Matin.start}–${PROF.shifts.Matin.end} · Nuit ${PROF.shifts.Nuit.start}–${PROF.shifts.Nuit.end}, pause ${PROF.shifts.Matin.pmin} min déduite.</p>`;
+  $('#pwPrev').onclick=()=>{pwk.setDate(pwk.getDate()-7);renderShifts()};$('#pwNext').onclick=()=>{pwk.setDate(pwk.getDate()+7);renderShifts()};
+  el.querySelectorAll('[data-sh]').forEach(c=>c.onchange=()=>{const[k,n]=c.dataset.sh.split('|');setShift(k,c.checked?n:null);renderShifts();if(curView==='Recap')renderRecap()});
+  el.querySelectorAll('[data-ot]').forEach(c=>c.onchange=()=>{const k=c.dataset.ot,x=parseFloat(String(c.value).replace(',','.'));if(x>0&&x<=8)S.ot[k]=x;else delete S.ot[k];setShift(k);renderShifts()});
+  const g=$('#shiftSet');if(g&&!g.dataset.ok){g.dataset.ok=1;g.innerHTML=['Matin','Nuit'].map(n=>{const x=PROF.shifts[n];return`<label>${n} : début</label><input class="inp" type="time" data-ss="${n}|start" value="${x.start}"><label>${n} : fin</label><input class="inp" type="time" data-ss="${n}|end" value="${x.end}"><label>${n} : heure de pause</label><input class="inp" type="time" data-ss="${n}|pause" value="${x.pause}"><label>${n} : durée de pause (min)</label><input class="inp" type="number" min="0" max="90" data-ss="${n}|pmin" value="${x.pmin}">`}).join('');
+    g.addEventListener('change',e=>{const t=e.target.dataset.ss;if(!t)return;const[n,f]=t.split('|');PROF.shifts[n]=Object.assign({},PROF.shifts[n],{[f]:f==='pmin'?Math.max(0,parseInt(e.target.value,10)||0):e.target.value});saveProf();Object.keys(S.plan).forEach(k=>{if(S.plan[k]===n)setShift(k)});renderShifts()})}}
+
+/* --- Rappel de pause : à l'heure de la pause du poste du jour (appli ouverte) --- */
+let PAUSE_DONE=store.get('pausedone','');
+function pauseCheck(){if(PROF.pauseRem===false)return;const k=todayK(),sp=shiftSpan(k);if(!sp||!sp.ps)return;const now=Date.now(),key=k+'|'+sp.ps.getTime();if(PAUSE_DONE===key||now<sp.ps||now>sp.ps.getTime()+5*60e3)return;
+  PAUSE_DONE=key;store.set('pausedone',key);beep();const txt='C\'est l\'heure de ta pause ('+sp.sh.pmin+' min).';
+  try{if(window.Notification&&Notification.permission==='granted'&&document.hidden)navigator.serviceWorker.ready.then(r=>r.showNotification('Pause',{body:txt,icon:'icon-192.png',tag:'pause'}))}catch(e){}
+  openModal(`<h2 class="mtitle">Pause</h2><p style="font-size:18px;margin:0">${esc(txt)}</p><p class="note">Retour prévu à ${hm(sp.pe)}.</p><button class="btn primary" id="pauseOk">OK</button>`);$('#pauseOk').onclick=()=>closeModal()}
+setInterval(pauseCheck,30000);
+
+/* --- Onglet Récap : prod rapide, quota, alertes, annonces, planning --- */
+function renderRecap(){const q=quotaNow(),c=q.c,k=q.k,sp=shiftSpan(k);
+  $('#rcQuota').innerHTML=`<div class="hrow"><div class="lbl">Aujourd'hui${sp?' · '+esc(sp.sh.name):''}</div><span class="small">${f0(c.c)} colis</span></div>
+    <div class="rcbig"><b>${Math.round(q.main*100)} %</b><span>${q.hour!=null?'à l\'heure':'de la journée'}</span></div><div class="bar${q.main>=1?' ok':''}"><i style="width:${Math.min(100,q.main*100)}%"></i></div>
+    <div class="small">${q.hour!=null?'Journée : '+Math.round(q.day*100)+' % ('+f2(c.h)+' h sur '+f2(q.hd)+' h)':q.day>=1?'Quota de la journée atteint.':'Reste '+f2(Math.max(0,q.hd-c.h))+' h équivalentes'}</div>`;
+  const sf=$('#rcF');if(!sf.options.length)sf.innerHTML=FM.map(([f,n])=>`<option value="${f}">${n}</option>`).join('');if(S.fmt!=='autre')sf.value=S.fmt;
+  $('#rcList').innerHTML=c.e.length?c.e.map((x,j)=>`<span class="mchip">${mLabel(x)}<button data-rdel="${j}" aria-label="Supprimer">✕</button></span>`).join(''):'';
+  $('#rcList').querySelectorAll('[data-rdel]').forEach(b=>b.onclick=()=>{S.data[k].splice(+b.dataset.rdel,1);saveS();renderRecap()});
+  const act=repActive().sort((a,b)=>b.at-a.at);
+  $('#rcAlerts').innerHTML=`<div class="hrow"><div class="lbl">Alertes en cours${act.length?' ('+act.length+')':''}</div><button class="linkbtn" id="rcRep">Signaler</button></div>${act.length?`<ul class="rlist">${act.slice(0,6).map(r=>`<li data-rcr="${esc(r.id)}"><span class="rico" style="background:${rcol(r.type)}">${esc((RT[r.type]||RT.autre).l)}</span><span class="grow"><b>${esc((RT[r.type]||RT.autre).n)}</b><br><span class="small">${esc(r.label||'')} · ${ago(r.at)}</span></span></li>`).join('')}</ul>`:'<p class="note">Aucune alerte.</p>'}`;
+  $('#rcRep').onclick=()=>repOpen(null);
+  $('#rcAlerts').querySelectorAll('[data-rcr]').forEach(li=>li.onclick=()=>{const r=repActive().find(x=>x.id===li.dataset.rcr);if(!r)return;show('Plan');state.repSel=r.id;state.sheet='rep';renderSheet();requestAnimationFrame(()=>fit(r.x-10,r.y-10,r.x+10,r.y+10,10))});
+  const an=annActive();$('#rcAnn').hidden=!an.length;$('#rcAnn').innerHTML=`<div class="lbl">Annonces</div>${an.map(a=>`<p class="ann-l${a.level==='alerte'?' alerte':''}">${esc(a.text)}</p>`).join('')}`;
+  const days=[];const m=monday(new Date(k+'T12:00:00'));for(let i=0;i<6;i++){const d=new Date(m);d.setDate(d.getDate()+i);days.push(iso(d))}
+  $('#rcPlan').innerHTML=`<div class="hrow"><div class="lbl">Planning de la semaine</div><button class="linkbtn" id="rcPlanGo">Modifier</button></div><div class="wkplan">${days.map((d,i)=>{const p=S.plan[d];return`<span class="${d===k?'cur':''}"><b>${DJ[i]}</b>${p==='Matin'?'M':p==='Nuit'?'N':p==='Repos'?'R':p?'✓':'–'}${S.ot[d]?'<i>+'+f2(S.ot[d]).replace(',00','')+'</i>':''}</span>`}).join('')}</div>`;
+  $('#rcPlanGo').onclick=()=>{PT='planning';pwk=monday(new Date(k+'T12:00:00'));show('Profil')}}
+$('#rcGo').onclick=()=>{const n=parseInt($('#rcN').value,10);if(!(n>0)){$('#rcN').focus();return}const k=todayK();(S.data[k]=S.data[k]||[]).push({f:$('#rcF').value,n,id:'r'+Date.now().toString(36)});saveS();$('#rcN').value='';$('#rcN').blur();renderRecap();flash('Prod ajoutée : '+f0(n)+' colis.')};
+$('#rcN').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#rcGo').click()}});
+setInterval(()=>{if(curView==='Recap'&&!document.activeElement.closest('#vRecap input,#vRecap select'))renderRecap()},60000);
+
+/* --- Profil découpé en sous-onglets --- */
+let PT='jour';
+function renderPT(){const ab=document.querySelector('[data-pt=admin]');ab.hidden=!isAdmin();if(PT==='admin'&&!isAdmin())PT='jour';
+  document.querySelectorAll('[data-pt]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pt===PT));document.querySelectorAll('[data-pp]').forEach(d=>d.hidden=d.dataset.pp!==PT)}
+document.querySelectorAll('[data-pt]').forEach(b=>b.onclick=()=>{PT=b.dataset.pt;renderPT();$('#vProfil').scrollTop=0});
+
+/* --- Paramètres personnels --- */
+function startTab(){const old=Date.now()-(PROF.created||Date.now())>182*864e5;return PROF.recap===true||(PROF.recap!==false&&old)?'Recap':store.get('tab3','Prod')}
+function renderPrefs(){$('#recapT').checked=startTab()==='Recap'&&PROF.recap!==false;$('#pauseT').checked=PROF.pauseRem!==false;$('#micT').checked=!!PROF.mic;$('#micT').disabled=!SR}
+$('#recapT').onchange=e=>{PROF.recap=e.target.checked;saveProf()};
+$('#pauseT').onchange=e=>{PROF.pauseRem=e.target.checked;saveProf();if(e.target.checked&&window.Notification&&Notification.permission==='default')try{Notification.requestPermission()}catch(x){}};
+$('#micT').onchange=e=>{PROF.mic=e.target.checked;saveProf();voiceSync();if(PROF.mic)flash('Dis « Assistant » puis ta question.')};
+$('#tourAgain').onclick=()=>startTour();
+
+/* --- Visite guidée express (à la création du compte) --- */
+const TOUR=[['Recap','Récap','Ta journée en un coup d\'œil : ajoute tes prods, vois ton quota à l\'heure, les alertes et les annonces.'],
+  ['Prod','Prod','Choisis le type de mission et le nombre de colis : le chrono te donne le temps prévu.'],
+  ['Plan','Plan','Cherche un emplacement pour l\'itinéraire. ⚠ : un appui sur le problème pose une alerte (30 min). Touche ta propre alerte pour l\'annuler.'],
+  ['Profil','Planning','Profil › Planning : coche Matin ou Nuit pour chaque jour, ajoute tes heures sup. Un rappel sonne à l\'heure de la pause.','planning'],
+  ['Profil','Affichage','Profil › Réglages : mode Confort (couleurs douces) ou Nuit, et micro mains libres.','reglages']];
+function maybeTour(){if(PROF.tour||!acct.who()||!$('#modal').hidden)return;startTour()}
+function startTour(i=0){const t=TOUR[i];if(!t){PROF.tour=true;saveProf();closeModal(true);show('Recap');return}if(t[3])PT=t[3];show(t[0]);
+  openModal(`<div class="tourdots">${TOUR.map((_,j)=>`<i${j===i?' class="on"':''}></i>`).join('')}</div><h2 class="mtitle">${esc(t[1])}</h2><p style="font-size:17px;margin:0">${esc(t[2])}</p><div class="btnrow"><button class="btn" id="tSkip">Passer</button><button class="btn primary" id="tNext">${i<TOUR.length-1?'Suivant':'C\'est parti'}</button></div>`,()=>{PROF.tour=true;saveProf()});
+  $('#tNext').onclick=()=>startTour(i+1);$('#tSkip').onclick=()=>{PROF.tour=true;saveProf();closeModal(true)}}
+
+/* --- Micro : question à voix haute, et écoute mains libres du mot « Assistant » dans tous les onglets --- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const WAKE=/\b(assistant|ok pr[ée]pa|h[ée] pr[ée]pa|dis pr[ée]pa)\b[\s,.:!?]*/i;
+const VOICE={rec:null,on:false,armed:0,once:false,speaking:false};
+if(SR)$('#micBtn').hidden=false;
+function voiceAsk(t){t=String(t).trim();if(t.length<2)return;show('Aide');const r=chatAsk(t);if(!r||!window.speechSynthesis)return;
+  const tmp=document.createElement('div');tmp.innerHTML=r.h;const txt=tmp.textContent.replace(/\s+/g,' ').trim().slice(0,400);if(!txt)return;
+  try{VOICE.speaking=true;if(VOICE.rec)VOICE.rec.abort();const u=new SpeechSynthesisUtterance(txt);u.lang='fr-FR';u.onend=u.onerror=()=>{VOICE.speaking=false;voiceSync()};speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){VOICE.speaking=false}}
+function heard(t){if(VOICE.once){VOICE.once=false;$('#micBtn').classList.remove('on');voiceAsk(t);return}
+  if(VOICE.armed&&Date.now()<VOICE.armed){VOICE.armed=0;voiceAsk(t);return}
+  const m=t.match(WAKE);if(!m)return;const rest=t.slice(m.index+m[0].length).trim();
+  if(rest.length>2)voiceAsk(rest);else{VOICE.armed=Date.now()+8000;try{navigator.vibrate&&navigator.vibrate(80)}catch(e){}flash('Je t\'écoute…')}}
+function voiceRec(continuous){const r=new SR();r.lang='fr-FR';r.continuous=continuous;r.interimResults=false;r.maxAlternatives=1;
+  r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)heard(e.results[i][0].transcript)};
+  r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){PROF.mic=false;saveProf();VOICE.on=false;VOICE.once=false;$('#micBtn').classList.remove('on');renderPrefs();flash('Micro refusé sur ce téléphone.')}};
+  r.onend=()=>{VOICE.rec=null;$('#micBtn').classList.remove('on');if(VOICE.on&&!VOICE.speaking&&!document.hidden)setTimeout(voiceSync,350)};return r}
+function voiceSync(){if(!SR)return;const want=!!PROF.mic&&!document.hidden&&!VOICE.speaking&&!!acct.who();VOICE.on=want;
+  if(want&&!VOICE.rec){try{VOICE.rec=voiceRec(true);VOICE.rec.start()}catch(e){VOICE.rec=null}}else if(!want&&VOICE.rec&&!VOICE.once){try{VOICE.rec.abort()}catch(e){}VOICE.rec=null}}
+$('#micBtn').onclick=()=>{if(!SR)return;if(VOICE.rec&&VOICE.on){VOICE.armed=Date.now()+8000;$('#micBtn').classList.add('on');flash('Je t\'écoute…');setTimeout(()=>$('#micBtn').classList.remove('on'),8000);return}
+  if(VOICE.rec){try{VOICE.rec.abort()}catch(e){}VOICE.rec=null}VOICE.once=true;$('#micBtn').classList.add('on');try{VOICE.rec=voiceRec(false);VOICE.rec.start()}catch(e){VOICE.once=false;$('#micBtn').classList.remove('on')}};
+document.addEventListener('visibilitychange',voiceSync);
+setTimeout(voiceSync,1500);
+
 const retheme=()=>{if(G){buildBase();draw()}};
 new MutationObserver(retheme).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 
 new ResizeObserver(resize).observe($('#mapwrap'));
-show(store.get('tab3','Prod'));
+show(startTab());
 load().then(()=>{
   buildBase();resize();
   const sf=store.get('from',null);let f=null;
   if(sf){if(sf.kind==='loc'){const o=LOCS.find(o=>o.id===sf.ref);if(o)f=T.loc(o)}else if(sf.kind==='quai'){const q=QUAIS.find(q=>q.id===sf.ref);if(q)f=T.quai(q)}else if(sf.kind==='poi'){const p=POIS.find(p=>p.id===sf.ref)||PRINTERS.find(p=>p.id===sf.ref);if(p)f=T.poi(p)}else if(sf.kind==='cell')f=T.cell(sf.x,sf.y,sf.label)}
   state.from=f||T.start();$('#fromLbl').textContent=state.from.label;
   renderPois();repChanged();repPull(true);renderAnn();syncPill();
-  if(vw){needFit=false;fitAll()}
+  if(vw&&curView==='Plan'){needFit=false;focusMe()}
   }).catch(e=>{$('#sheet').innerHTML='<div class="card"><b>Le plan n\'a pas pu être chargé.</b><span class="small">Recharge la page.</span></div>';console.error(e)});
 })();
