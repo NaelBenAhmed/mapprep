@@ -3,7 +3,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
-<link rel="stylesheet" href="css/app.css?v=202612171318">
+<link rel="stylesheet" href="css/app.css?v=202612180947">
 
 <div id="gate" hidden><div class="gbox"><p class="glogo">Guide Préparateur</p><div class="card" id="gateCard"></div><button class="linkbtn" id="gateInstall" style="align-self:center">Télécharger l'application</button></div></div>
 <div id="modal" class="modal" hidden role="dialog" aria-modal="true"><div class="mbox"><button class="mclose" id="mClose" aria-label="Fermer">✕</button><div id="mBody"></div></div></div>
@@ -123,14 +123,14 @@
 </nav>
 </div>
 
-<script src="js/logique.js?v=202612171318"></script>
-<script src="js/app.js?v=202612171318"></script>
+<script src="js/logique.js?v=202612180947"></script>
+<script src="js/app.js?v=202612180947"></script>
 
 <div id="updToast" hidden style="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:600;font-size:14px;z-index:50;box-shadow:var(--shadow)">Appli mise à jour</div>
 <script>
 /* Mises à jour automatiques : à l'ouverture et à chaque retour sur l'appli, on vérifie version.json.
    Si une nouvelle version existe, le service worker l'installe et la page se recharge (le chrono et les données sont conservés). */
-(()=>{const APP_VERSION='202612171318';if(!('serviceWorker' in navigator))return;
+(()=>{const APP_VERSION='202612180947';if(!('serviceWorker' in navigator))return;
   let reloading=false;const hadCtrl=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloading||!hadCtrl)return;reloading=true;try{sessionStorage.setItem('gp_upd','1')}catch(e){}location.reload()});
   try{if(sessionStorage.getItem('gp_upd')){sessionStorage.removeItem('gp_upd');const t=document.getElementById('updToast');t.hidden=false;setTimeout(()=>t.hidden=true,3000)}}catch(e){}

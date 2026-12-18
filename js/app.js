@@ -147,12 +147,16 @@ $('#zfit').onclick=fitAll;
 // Vue de départ : centrée sur ma position (GPS, sinon mon point de départ) plutôt que sur tout l'entrepôt
 function focusMe(){const p=geo.pos||state.from;if(p){const R=13;fit(p.x-R,p.y-R,p.x+R,p.y+R,12)}else fitAll()}
 cv.addEventListener('wheel',e=>{e.preventDefault();const r=cv.getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
-const ptrs=new Map();let drag=null,moved=0,pinch=null;
-cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});if(ptrs.size===1){moved=0;drag={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y}}if(ptrs.size===2){const[a,b]=[...ptrs.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),s:view.s};moved=99}$('#to').blur()});
+const ptrs=new Map();let drag=null,moved=0,pinch=null,repDrag=null;
+const cellAt=(cx,cy)=>{const r=cv.getBoundingClientRect();return{x:Math.floor(view.x+(cx-r.left)/view.s),y:Math.floor(view.y+(cy-r.top)/view.s)}};
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});if(ptrs.size===1){moved=0;drag={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y};const c=cellAt(e.clientX,e.clientY),rp=!state.pick&&repAt(c.x,c.y);repDrag=rp&&(rp.mine||isAdmin())?{r:rp,x0:rp.x,y0:rp.y}:null}else repDrag=null;if(ptrs.size===2){const[a,b]=[...ptrs.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),s:view.s};moved=99}$('#to').blur()});
 cv.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(ptrs.size===2&&pinch){const[a,b]=[...ptrs.values()];const r=cv.getBoundingClientRect();zoomAt(pinch.s*Math.hypot(a.x-b.x,a.y-b.y)/pinch.d/view.s,(a.x+b.x)/2-r.left,(a.y+b.y)/2-r.top);return}
-  if(drag&&ptrs.size===1){const dx=e.clientX-drag.x,dy=e.clientY-drag.y;moved=Math.max(moved,Math.abs(dx)+Math.abs(dy));if(moved>6){view.x=drag.vx-dx/view.s;view.y=drag.vy-dy/view.s;clampView();draw()}}});
-const up=e=>{const was=ptrs.has(e.pointerId);ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;if(ptrs.size===1){const[p]=[...ptrs.values()];drag={x:p.x,y:p.y,vx:view.x,vy:view.y}}
+  if(drag&&ptrs.size===1){const dx=e.clientX-drag.x,dy=e.clientY-drag.y;moved=Math.max(moved,Math.abs(dx)+Math.abs(dy));
+    if(repDrag&&moved>6){const c=cellAt(e.clientX,e.clientY-28);if(c.x>=0&&c.y>=0&&c.x<W&&c.y<H&&(c.x!==repDrag.r.x||c.y!==repDrag.r.y)){repDrag.r.x=c.x;repDrag.r.y=c.y;draw()}return}
+    if(moved>6){view.x=drag.vx-dx/view.s;view.y=drag.vy-dy/view.s;clampView();draw()}}});
+const up=e=>{if(repDrag&&ptrs.size===1&&ptrs.has(e.pointerId)){const d=repDrag;repDrag=null;if(moved>6){ptrs.delete(e.pointerId);drag=null;if(e.type==='pointerup'&&(d.r.x!==d.x0||d.r.y!==d.y0))repMove(d.r);else{d.r.x=d.x0;d.r.y=d.y0;draw()}return}}
+  const was=ptrs.has(e.pointerId);ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;if(ptrs.size===1){const[p]=[...ptrs.values()];drag={x:p.x,y:p.y,vx:view.x,vy:view.y}}
   if(was&&ptrs.size===0&&moved<=6&&e.type==='pointerup'){const r=cv.getBoundingClientRect();onMapTap(Math.floor(view.x+(e.clientX-r.left)/view.s),Math.floor(view.y+(e.clientY-r.top)/view.s))}if(ptrs.size===0)drag=null};
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
 
@@ -512,7 +516,7 @@ var acct=(()=>{const ENDPOINT='https://script.google.com/macros/s/AKfycbwUik2hqO
     try{const r=await call({action:'link_badge',name:A.name,hash:A.hash,badge:await bhash(code)});if(!r.ok)throw r.error;A.badge=true;save();msg='Badge associé.';err=''}
     catch(e){err=ERR[e]||'Association impossible pour l\'instant.'}render()}
   async function hash(n,p){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('mapprep|'+n.trim().toLowerCase()+'|'+p));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
-  async function call(o){const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o),redirect:'follow'});return r.json()}
+  async function call(o){const ac=window.AbortController?new AbortController():null,tm=ac&&setTimeout(()=>ac.abort(),20000);try{const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o),redirect:'follow',signal:ac?ac.signal:undefined});return await r.json()}finally{clearTimeout(tm)}} // 20 s max : un réseau qui ne répond pas ne bloque pas la file d'envoi
   const cut=()=>iso(new Date(Date.now()-150*864e5));
   function payload(){const c=cut(),f=o=>{const r={};Object.keys(o||{}).forEach(k=>{if(k>=c)r[k]=o[k]});return r};return{quota:Object.assign({},S,{data:f(S.data),hrs:f(S.hrs),plan:f(S.plan),ot:f(S.ot)}),pois:POIS,quiz:QZ,prof:PROF}}
   function apply(d){if(d&&d.quiz&&d.quiz.byId&&(d.quiz.at||0)>(QZ.at||0)){QZ=d.quiz;store.set('quiz2',QZ)}if(d&&d.quota&&d.quota.set){const c=cut(),old={};Object.keys(S.data).forEach(k=>{if(k<c)old[k]=S.data[k]});S=Object.assign({hrs:{},plan:{},data:{},ot:{},fmt:'hyper'},d.quota);S.ot=S.ot||{};applyGset();S.data=Object.assign(old,S.data||{});store.set('quota',S)}
@@ -585,7 +589,7 @@ const flash=t=>{setHint(t);clearTimeout(flash.t);flash.t=setTimeout(()=>{if(!sta
 function repOpen(at){if(curView!=='Plan')show('Plan');const me=geo.pos?T.cell(Math.round(geo.pos.x),Math.round(geo.pos.y),nearLabel(Math.round(geo.pos.x),Math.round(geo.pos.y))):state.from&&state.from.kind!=='start'?state.from:null;repDraft={type:null,at:at||me,note:''};REP.msg='';state.repSel=null;state.sheet='repNew';renderSheet();draw()}
 function repSheetHtml(){const act=repActive();
   if(state.sheet==='repNew'){const at=repDraft.at;return`<div class="card"><div class="hrow"><div class="lbl">Signaler</div><button class="linkbtn" id="repCancel">Fermer</button></div>
-    <div class="small">${at?'Ici : <b>'+esc(at.label)+'</b> · <button class="linkbtn" id="repPlace" style="padding:0">changer</button>':'Choisis le problème, puis touche le plan à l\'endroit concerné.'}</div>
+    <div class="small">${at?'Ici : <b>'+esc(at.label)+'</b> · <button class="linkbtn" id="repPlace" style="padding:0">changer</button>':'Touche le problème puis le plan, ou glisse-le directement sur le plan.'}</div>
     ${isAdmin()?`<select class="inp" id="repDur" aria-label="Durée (admin)">${[['','Durée : 30 min (relancée à chaque signalement)'],['3600000','1 heure'],['28800000','8 heures'],['86400000','24 heures'],['604800000','7 jours'],['2592000000','30 jours'],['0','Permanent (jusqu\'à « C\'est réglé »)']].map(([v,l])=>`<option value="${v}"${repDraft.dur===v?' selected':''}>${l}</option>`).join('')}</select>`:''}
     <div class="rtypes">${Object.entries(RT).map(([k,t])=>`<button data-rt="${k}"><span class="rico" style="background:${rcol(k)}">${esc(t.l)}</span>${esc(t.n)}</button>`).join('')}</div>
     ${act.length?`<button class="linkbtn" id="repSeeAll">Voir les ${act.length} alerte${act.length>1?'s':''} en cours</button>`:''}</div>`}
@@ -593,7 +597,8 @@ function repSheetHtml(){const act=repActive();
     return`<div class="card"><div class="rhead" style="align-items:center"><span class="rico" style="background:${rcol(r.type)}">${esc(t.l)}</span><b style="font-size:19px">${esc(t.n)}</b></div><div class="small">${esc(r.label||'')}<br>Signalé ${ago(r.at)}${r.by?' par '+esc(r.by):''}${r.conf?' · confirmé '+r.conf+' fois':''}${r.local?' · envoi en attente':''}</div>${r.note?`<p style="margin:0">${esc(r.note)}</p>`:''}${r.mine?`<div class="btnrow"><button class="btn primary" id="repMine">Annuler mon alerte</button><button class="btn" id="repClose">Fermer</button></div>`:`<div class="btnrow"><button class="btn" id="repConfirm">Toujours là</button><button class="btn primary" id="repResolve">C'est réglé</button></div><div class="btnrow"><button class="btn" id="repClose">Fermer</button></div>`}</div>`}
   return`<div class="card"><div class="lbl">Signalements en cours</div>${act.length?`<ul class="rlist">${act.sort((a,b)=>b.at-a.at).map(r=>`<li data-rid="${esc(r.id)}"><span class="rico" style="background:${rcol(r.type)}">${esc((RT[r.type]||RT.autre).l)}</span><span class="grow"><b>${esc((RT[r.type]||RT.autre).n)}</b><br><span class="small">${esc(r.label||'')} · ${ago(r.at)}</span></span></li>`).join('')}</ul>`:'<p class="note">Aucun signalement en cours.</p>'}<div class="btnrow"><button class="btn primary" id="repNewBtn">Signaler</button><button class="btn" id="repClose">Fermer</button></div></div>`}
 function wireRep(on){const keep=()=>{const d=$('#repDur');if(d)repDraft.dur=d.value};
-  document.querySelectorAll('[data-rt]').forEach(b=>b.onclick=()=>{keep();repDraft.type=b.dataset.rt;if(repDraft.at)repSend();else{state.pick='rep';state.sheet=null;renderSheet();setHint('Touche l\'endroit du problème')}});
+  document.querySelectorAll('[data-rt]').forEach(b=>{b.onpointerdown=e=>rtDragStart(e,b,keep)});
+  document.querySelectorAll('[data-rt]').forEach(b=>b.onclick=()=>{if(rtDragged){rtDragged=false;return}keep();repDraft.type=b.dataset.rt;if(repDraft.at)repSend();else{state.pick='rep';state.sheet=null;renderSheet();setHint('Touche l\'endroit du problème')}});
   on('repMine',()=>{const r=REP.list.find(x=>x.id===state.repSel);if(r)repCancel(r)});
   on('repPlace',()=>{keep();state.pick='rep';state.sheet=null;renderSheet();setHint('Touche l\'endroit du problème')});
   on('repHere',()=>{keep();repDraft.at=state.from;state.sel=null;renderSheet();draw()});
@@ -608,7 +613,19 @@ function repSend(){const at=repDraft.at,k=repDraft.type;if(!at||!k)return;const 
   if(same&&!custom){same.conf=(same.conf||0)+1;same.exp=Math.max(same.exp||0,now+REP_TTL);REP.pend.push({action:'confirm',id:same.id});repSave();state.sheet=null;state.sel=null;renderSheet();repChanged();flash('Déjà signalé : alerte relancée pour 30 min.');repFlush();return}
   const r={id:'s'+now.toString(36)+Math.random().toString(36).slice(2,6),type:k,x:at.x,y:at.y,label:at.kind==='cell'&&!/^(Allée|Près)/.test(at.label)?nearLabel(at.x,at.y):at.label,note:'',ttl};
   REP.list.push(Object.assign({by:A?A.display||A.name:'',mine:true,at:now,exp:now+(ttl||3650*864e5),conf:0,local:true},r));REP.pend.push(Object.assign({action:'report'},r));repSave();
-  state.sheet=null;state.sel=null;renderSheet();repChanged();flash('Alerte posée. Touche-la pour l\'annuler.');repFlush()}
+  state.sheet=null;state.sel=null;renderSheet();repChanged();flash('Alerte posée. Touche-la pour l\'annuler, glisse-la pour la déplacer.');repFlush()}
+// Glisser un type de problème depuis la feuille ⚠ et le lâcher sur le plan à l'endroit voulu
+let rtDragged=false;
+function rtDragStart(e,b,keep){const k=b.dataset.rt,x0=e.clientX,y0=e.clientY;let ghost=null;rtDragged=false;
+  const mv=ev=>{if(!ghost){if(Math.hypot(ev.clientX-x0,ev.clientY-y0)<10)return;rtDragged=true;keep();ghost=document.createElement('div');ghost.className='rghost';ghost.innerHTML=`<span class="rico" style="background:${rcol(k)}">${esc(RT[k].l)}</span>`;document.body.appendChild(ghost);$('#sheet').classList.add('dragging')}
+    ghost.style.transform=`translate(${ev.clientX-20}px,${ev.clientY-56}px)`;ev.preventDefault()};
+  const end=ev=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',end);removeEventListener('pointercancel',end);if(!ghost)return;ghost.remove();$('#sheet').classList.remove('dragging');
+    const r=cv.getBoundingClientRect(),cx=ev.clientX,cy=ev.clientY-36,over=document.elementFromPoint(ev.clientX,ev.clientY);
+    if(ev.type==='pointerup'&&cx>=r.left&&cx<=r.right&&cy>=r.top&&cy<=r.bottom&&(over===cv||!over.closest('#sheet,.fab,.search,nav'))){const c=cellAt(cx,cy);if(c.x>=0&&c.y>=0&&c.x<W&&c.y<H){repDraft.type=k;repDraft.at=targetAt(c.x,c.y)||T.cell(c.x,c.y,nearLabel(c.x,c.y));repSend()}}
+    setTimeout(()=>rtDragged=false,50)};
+  addEventListener('pointermove',mv,{passive:false});addEventListener('pointerup',end);addEventListener('pointercancel',end)}
+function repMove(r){r.label=nearLabel(r.x,r.y);const p=REP.pend.find(o=>o.action==='report'&&o.id===r.id);if(p){p.x=r.x;p.y=r.y;p.label=r.label}else{REP.pend=REP.pend.filter(o=>!(o.action==='move'&&o.id===r.id));REP.pend.push({action:'move',id:r.id,x:r.x,y:r.y,label:r.label})}
+  repSave();repChanged();flash('Alerte déplacée : '+r.label+'.');repFlush()}
 function repCancel(r){REP.list=REP.list.filter(x=>x!==r);if(r.local&&REP.pend.some(o=>o.action==='report'&&o.id===r.id))REP.pend=REP.pend.filter(o=>o.id!==r.id);else REP.pend.push({action:'resolve',id:r.id});state.sheet=null;state.repSel=null;repSave();renderSheet();repChanged();flash('Ton alerte est annulée.');repFlush()}
 function repAct(action){const r=REP.list.find(x=>x.id===state.repSel);if(!r)return;const ttl=REP_TTL;
   if(action==='resolve'){REP.list=REP.list.filter(x=>x!==r);state.sheet=null;state.repSel=null}else{r.conf=(r.conf||0)+1;r.exp=Math.max(r.exp||0,Date.now()+ttl)}
@@ -616,6 +633,7 @@ function repAct(action){const r=REP.list.find(x=>x.id===state.repSel);if(!r)retu
 function repApply(res){if(!res||!res.ok)return;if(res.same){REP.ver=res.ver;return}
   const pend=new Set(REP.pend.filter(o=>o.action==='report').map(o=>o.id)),gone=new Set(REP.pend.filter(o=>o.action==='resolve').map(o=>o.id));
   REP.list=(res.reports||[]).filter(r=>!gone.has(r.id)).concat(REP.list.filter(r=>r.local&&pend.has(r.id)));REP.ver=res.ver;
+  REP.pend.filter(o=>o.action==='move').forEach(o=>{const r=REP.list.find(x=>x.id===o.id);if(r){r.x=o.x;r.y=o.y;r.label=o.label}});
   if(Array.isArray(res.plan)){const pp=REP.pend.filter(o=>o.action==='plan_set').map(planRow);SHARED=res.plan.filter(r=>!pp.some(p=>p.id===r.id)).concat(pp);store.set('plan',SHARED);applyPlan()}
   // FAQ, annonces et allées : la version du serveur, plus ce qui attend encore d'être envoyé.
   if(Array.isArray(res.faq)){const pf=REP.pend.filter(o=>o.action==='faq_set');FAQL=res.faq.filter(r=>!pf.some(p=>p.id===r.id)).concat(pf.filter(p=>!p.deleted).map(faqRow));store.set('faq',FAQL)}

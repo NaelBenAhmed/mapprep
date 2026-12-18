@@ -98,7 +98,7 @@ function handle(r) {
   }
   // Signalements : il faut un compte de l'appli (nom + mot de passe) pour écrire.
   if (r.action === 'report') return addReport(r, name, admin);
-  if (r.action === 'confirm' || r.action === 'resolve') return updateReport(r, name, admin);
+  if (r.action === 'confirm' || r.action === 'resolve' || r.action === 'move') return updateReport(r, name, admin);
   // Actions réservées aux administrateurs
   const ADMIN_ACTIONS = ['admin_accounts', 'admin_set_role', 'admin_report_stats', 'plan_set', 'faq_set', 'announce', 'aisle_set', 'quiz_set', 'settings_set'];
   if (ADMIN_ACTIONS.indexOf(r.action) >= 0) {
@@ -178,7 +178,14 @@ function updateReport(r, name, admin) {
   const now = Date.now();
   for (let i = 1; i < vals.length; i++) {
     if (String(vals[i][0]) !== String(r.id)) continue;
-    if (r.action === 'confirm') {
+    if (r.action === 'move') {
+      // Déplacer une alerte : seulement son auteur ou un admin.
+      const x = Math.round(Number(r.x)), y = Math.round(Number(r.y));
+      if ((admin || String(vals[i][6]) === name) && isFinite(x) && isFinite(y)) {
+        sh.getRange(i + 1, 3, 1, 3).setValues([[x, y, String(r.label || '').slice(0, 60)]]);
+        sh.getRange(i + 1, 13).setValue(now);
+      }
+    } else if (r.action === 'confirm') {
       // « Toujours là » : on prolonge la durée de vie du signalement.
       sh.getRange(i + 1, 10, 1, 4).setValues([[Math.max(Number(vals[i][9]) || 0, now + ttlOf(r, admin)), 'actif', (Number(vals[i][11]) || 0) + 1, now]]);
     } else {
